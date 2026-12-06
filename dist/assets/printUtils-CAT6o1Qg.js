@@ -1,0 +1,2 @@
+function s(t){const e=t==null?"":String(t);return`"${(/^[=+\-@\t\r]/.test(e)?`'${e}`:e).replace(/"/g,'""')}"`}function a(t,e,o){const d="\uFEFF"+[e.map(s).join(","),...o.map(l=>l.map(s).join(","))].join(`\r
+`),i=new Blob([d],{type:"text/csv;charset=utf-8;"}),c=URL.createObjectURL(i),n=document.createElement("a");n.href=c,n.setAttribute("download",t.endsWith(".csv")?t:`${t}.csv`),document.body.appendChild(n),n.click(),document.body.removeChild(n),URL.revokeObjectURL(c)}function u(){window.print()}export{a as d,u as t};
