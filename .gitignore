@@ -1,5 +1,13 @@
+# Dependencies
+node_modules/
 
+# Build output
+dist/
 
+# Environment variables
+.env
+.env.*
+!.env.example
 
 # Logs
 logs/
@@ -8,28 +16,25 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# TypeScript build cache
+# TypeScript
 *.tsbuildinfo
 
-# IDEs and editors
-.vscode/*
-!.vscode/extensions.json
+# IDE
+.vscode/
 .idea/
 *.sw?
 *.swo
 
-# Operating system
+# OS
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Testing and coverage
+# Testing
 coverage/
 
-# Temporary files
+# Temporary and deployment
 .tmp/
 .temp/
-
-# Deployment
 .vercel/
 .netlify/
