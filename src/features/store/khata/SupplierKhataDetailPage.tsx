@@ -548,7 +548,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
               <option value="Reversal">Reversals</option>
             </select>
 
-            <div className="relative min-w-[200px]">
+            <div className="relative min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <label htmlFor="filter-ref" className="sr-only">
                 Search by transaction reference
               </label>
@@ -890,7 +890,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline grid grid-cols-3 gap-3">
+              <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="flex flex-col gap-0.5">
                   <span className="font-label text-label-sm text-light-on-surface-variant">
                     Opening Remaining

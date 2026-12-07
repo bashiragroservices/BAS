@@ -231,10 +231,10 @@ export const FarmerKhataDetailPage: React.FC = () => {
       {/* Farmer Account Header Card */}
       <section
         aria-label="Farmer Account Header"
-        className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5"
+        className="bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col gap-5"
       >
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
+          <div className="flex items-start gap-3 sm:gap-4 min-w-0">
             <div className="w-12 h-12 rounded-full bg-primary-95 text-light-on-primary-container font-headline text-headline-md flex items-center justify-center shrink-0">
               {farmer.initials}
             </div>
@@ -516,7 +516,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
               <option value="Opening">Opening Balance</option>
             </select>
 
-            <div className="relative min-w-[200px]">
+            <div className="relative min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <label htmlFor="filter-ref" className="sr-only">
                 Search by reference
               </label>
@@ -894,7 +894,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline grid grid-cols-3 gap-3">
+              <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <span className="block font-label text-label-sm text-light-on-surface-variant">
                     Opening Remaining

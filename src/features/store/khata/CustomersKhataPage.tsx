@@ -295,7 +295,7 @@ export const CustomersKhataPage: React.FC = () => {
         </div>
 
         <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px] xl:max-w-sm">
+          <div className="relative flex-1 min-w-0 w-full xl:max-w-sm">
             <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
               search
             </span>

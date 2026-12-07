@@ -39,7 +39,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-light-background">
+    <div className="min-h-[100dvh] grid grid-cols-1 lg:grid-cols-12 bg-light-background">
       {/* Left Brand Panel (Deep Forest Navy + Farmland Photography) */}
       <aside className="relative overflow-hidden hidden lg:flex lg:col-span-5 bg-light-sidebar text-light-on-sidebar p-10 xl:p-12 flex-col justify-between border-r border-light-on-sidebar/10">
         <img
@@ -186,7 +186,7 @@ export const LoginPage: React.FC = () => {
       </aside>
 
       {/* Right Sign-In Workspace */}
-      <main className="relative overflow-hidden lg:col-span-7 flex flex-col items-center justify-center px-4 sm:px-8 py-10 bg-light-background">
+      <main className="relative overflow-hidden lg:col-span-7 flex flex-col items-center justify-center px-3 sm:px-8 py-6 sm:py-10 bg-light-background">
         <img
           src="/assets/login-bg-right.jpg"
           alt="Golden wheat stalks in morning light"
@@ -200,7 +200,7 @@ export const LoginPage: React.FC = () => {
         />
 
         {/* Mobile Brand Header */}
-        <div className="relative z-10 flex lg:hidden items-center gap-3 mb-8">
+        <div className="relative z-10 flex lg:hidden items-center gap-3 mb-5 sm:mb-8">
           <div className="bg-white rounded-md px-2 py-1 flex items-center justify-center shrink-0 shadow-sm">
             <img
               src="/assets/logo.png"
@@ -232,7 +232,7 @@ export const LoginPage: React.FC = () => {
             backgroundColor: 'rgba(255, 255, 255, 0.96)',
             backdropFilter: 'blur(8px)',
           }}
-          className="relative z-10 w-full max-w-md border border-light-outline rounded-md p-6 sm:p-8 flex flex-col gap-6"
+          className="relative z-10 w-full max-w-md border border-light-outline rounded-md p-5 sm:p-8 flex flex-col gap-5 sm:gap-6"
         >
           <header className="flex flex-col gap-1.5">
             <h2
@@ -391,7 +391,7 @@ export const LoginPage: React.FC = () => {
             backgroundColor: 'rgba(255, 255, 255, 0.94)',
             backdropFilter: 'blur(8px)',
           }}
-          className="relative z-10 mt-4 w-full max-w-md border border-light-outline hover:border-light-primary/50 rounded-md px-4 py-3 flex items-center justify-between gap-3 group transition-all duration-state-change"
+          className="relative z-10 mt-4 w-full max-w-md border border-light-outline hover:border-light-primary/50 rounded-md px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 sm:gap-3 group transition-all duration-state-change"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-12 h-10 rounded bg-white border border-light-outline px-1.5 py-1 flex items-center justify-center shrink-0">

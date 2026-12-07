@@ -2,6 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+}
+
 @layer utilities {
   /* Prevent Tailwind px-* / pr-* utilities from shrinking @tailwindcss/forms chevron gutter */
   select:not([multiple]) {

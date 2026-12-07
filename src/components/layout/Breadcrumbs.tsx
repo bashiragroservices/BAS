@@ -164,20 +164,23 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ items }) => {
   if (!crumbs || !crumbs.length) return null;
 
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center flex-wrap gap-1.5 text-light-on-surface-variant no-print">
+    <nav
+      aria-label="Breadcrumb"
+      className="flex items-center flex-wrap gap-1 sm:gap-1.5 text-light-on-surface-variant min-w-0 no-print"
+    >
       {crumbs.map((item, idx) => {
         const isLast = idx === crumbs.length - 1;
         return (
           <React.Fragment key={`${item.label}-${idx}`}>
             {idx > 0 && (
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
                 chevron_right
               </span>
             )}
             {isLast ? (
               <span
                 aria-current="page"
-                className="font-label text-label-md text-light-on-surface whitespace-nowrap"
+                className="font-label text-label-md text-light-on-surface max-w-full truncate"
               >
                 {item.label}
               </span>

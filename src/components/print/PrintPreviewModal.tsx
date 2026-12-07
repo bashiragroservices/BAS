@@ -59,7 +59,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           </>
         }
       >
-        <div className="flex justify-center overflow-x-auto py-1">{children}</div>
+        <div className="w-full overflow-x-auto py-1">
+          <div className="mx-auto w-fit">{children}</div>
+        </div>
       </Modal>
 
       {open &&

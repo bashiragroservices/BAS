@@ -322,7 +322,7 @@ export const PurchaseFormPage: React.FC = () => {
       {/* Purchase Information */}
       <section
         aria-label="Purchase Information"
-        className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5"
+        className="bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col gap-5"
       >
         <header className="border-b border-light-outline pb-3.5 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-headline text-headline-md text-light-on-surface">
@@ -748,7 +748,7 @@ export const PurchaseFormPage: React.FC = () => {
         {/* Purchase Summary (1/3 width) */}
         <aside
           aria-label="Purchase Summary"
-          className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-4"
+          className="bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col gap-4"
         >
           <header className="border-b border-light-outline pb-3.5">
             <h2 className="font-headline text-headline-md text-light-on-surface">
@@ -811,7 +811,7 @@ export const PurchaseFormPage: React.FC = () => {
       {/* Notes */}
       <section
         aria-label="Additional Notes"
-        className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-3"
+        className="bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col gap-3"
       >
         <label htmlFor="purchase-notes" className="font-headline text-headline-sm text-light-on-surface">
           Notes (Optional)

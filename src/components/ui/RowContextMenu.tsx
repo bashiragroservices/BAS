@@ -37,14 +37,17 @@ export const RowContextMenu: React.FC<RowContextMenuProps> = ({
   const updatePosition = useCallback(() => {
     if (!btnRef.current) return;
     const rect = btnRef.current.getBoundingClientRect();
-    const menuWidth = 192; // w-48
-    const estimatedHeight = Math.min(320, items.length * 36 + 16);
+    const menuWidth = Math.min(192, window.innerWidth - 16); // w-48 clamped to viewport
+    const estimatedHeight = Math.min(320, items.length * 40 + 16);
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUp = spaceBelow < estimatedHeight + 12 && rect.top > estimatedHeight + 12;
     const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
     const top = openUp ? rect.top - 4 : rect.bottom + 4;
     setCoords({ top, left, openUp });
   }, [items.length]);
+
+  const canHover = () =>
+    typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
 
   const handleOpen = useCallback(() => {
     clearCloseTimer();
@@ -94,8 +97,12 @@ export const RowContextMenu: React.FC<RowContextMenuProps> = ({
     <div
       ref={wrapRef}
       className="relative inline-block"
-      onMouseEnter={handleOpen}
-      onMouseLeave={scheduleClose}
+      onMouseEnter={() => {
+        if (canHover()) handleOpen();
+      }}
+      onMouseLeave={() => {
+        if (canHover()) scheduleClose();
+      }}
     >
       <button
         ref={btnRef}
@@ -111,7 +118,7 @@ export const RowContextMenu: React.FC<RowContextMenuProps> = ({
             handleOpen();
           }
         }}
-        className="w-8 h-8 rounded inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-variant cursor-pointer transition-colors"
+        className="min-w-[40px] min-h-[40px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-variant cursor-pointer transition-colors"
       >
         <span className="material-symbols-outlined text-[18px]">more_vert</span>
       </button>
@@ -120,15 +127,19 @@ export const RowContextMenu: React.FC<RowContextMenuProps> = ({
         <div
           ref={menuRef}
           role="menu"
-          onMouseEnter={clearCloseTimer}
-          onMouseLeave={scheduleClose}
+          onMouseEnter={() => {
+            if (canHover()) clearCloseTimer();
+          }}
+          onMouseLeave={() => {
+            if (canHover()) scheduleClose();
+          }}
           style={{
             position: 'fixed',
             left: `${coords.left}px`,
             top: `${coords.top}px`,
             transform: coords.openUp ? 'translateY(-100%)' : undefined,
           }}
-          className="w-48 bg-light-surface border border-light-outline rounded-md shadow-md py-1.5 z-50"
+          className="w-48 max-w-[calc(100vw-1rem)] bg-light-surface border border-light-outline rounded-md shadow-md py-1.5 z-50"
         >
           {items.map((item) => (
             <button
@@ -140,7 +151,7 @@ export const RowContextMenu: React.FC<RowContextMenuProps> = ({
                 setOpen(false);
                 item.onClick();
               }}
-              className={`w-full px-3.5 py-2 text-left font-body text-body-sm flex items-center gap-2 cursor-pointer ${
+              className={`w-full min-h-[40px] sm:min-h-0 px-3.5 py-2 text-left font-body text-body-sm flex items-center gap-2 cursor-pointer ${
                 item.danger
                   ? 'text-error-30 hover:bg-error-95/60'
                   : 'text-light-on-surface hover:bg-light-surface-variant'

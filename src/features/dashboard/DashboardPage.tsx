@@ -245,7 +245,7 @@ export const DashboardPage: React.FC = () => {
               <ul
                 role="menu"
                 id="menu-new-tx"
-                className="absolute right-0 mt-2 w-60 bg-light-surface border border-light-outline rounded-md py-1.5 shadow-sm z-30"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] bg-light-surface border border-light-outline rounded-md py-1.5 shadow-md z-30"
               >
                 <li
                   role="menuitem"
@@ -524,8 +524,8 @@ export const DashboardPage: React.FC = () => {
         <div className="relative w-full">
           {hoveredBar && (
             <div
-              style={{ left: `${hoveredBar.leftPct}%`, top: '8px' }}
-              className="absolute z-10 pointer-events-none bg-deep-forest-navy text-light-on-sidebar rounded px-3 py-2 shadow-sm min-w-[170px]"
+              style={{ left: `${Math.min(58, Math.max(4, hoveredBar.leftPct))}%`, top: '8px' }}
+              className="absolute z-10 pointer-events-none bg-deep-forest-navy text-light-on-sidebar rounded px-3 py-2 shadow-sm min-w-[155px] sm:min-w-[170px] max-w-[calc(100%-1rem)]"
             >
               <p className="font-label text-label-md text-primary-95 mb-1">
                 {hoveredBar.point.label}
@@ -548,7 +548,7 @@ export const DashboardPage: React.FC = () => {
           <div id="performance-chart" className="w-full overflow-x-auto">
             <svg
               viewBox="0 0 960 250"
-              className="w-full h-64 min-w-[640px]"
+              className="w-full h-52 sm:h-64 min-w-[540px] sm:min-w-[640px]"
               role="img"
               aria-label="Sales and Purchases comparison chart"
             >
@@ -590,6 +590,11 @@ export const DashboardPage: React.FC = () => {
                       className="cursor-pointer"
                       onMouseEnter={() => setHoveredBar({ point: d, leftPct })}
                       onMouseLeave={() => setHoveredBar(null)}
+                      onClick={() =>
+                        setHoveredBar((prev) =>
+                          prev?.point.label === d.label ? null : { point: d, leftPct },
+                        )
+                      }
                     >
                       <rect
                         x={cx - slotW / 2}
@@ -639,8 +644,8 @@ export const DashboardPage: React.FC = () => {
         className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch"
       >
         {/* Agriculture Store Summary */}
-        <article className="h-full bg-light-surface border border-light-outline rounded-md p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <header className="flex items-center justify-between gap-3 pb-4 border-b border-light-outline">
+        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col justify-between gap-5">
+          <header className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-4 border-b border-light-outline">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded bg-secondary-95 text-light-on-secondary-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]">storefront</span>
@@ -659,7 +664,7 @@ export const DashboardPage: React.FC = () => {
             </span>
           </header>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface-variant">
                 Today&apos;s Store Sales
@@ -696,8 +701,8 @@ export const DashboardPage: React.FC = () => {
         </article>
 
         {/* Aarat Trading Summary */}
-        <article className="h-full bg-light-surface border border-light-outline rounded-md p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <header className="flex items-center justify-between gap-3 pb-4 border-b border-light-outline">
+        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col justify-between gap-5">
+          <header className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-4 border-b border-light-outline">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded bg-primary-95 text-light-on-primary-container flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]">agriculture</span>
@@ -716,7 +721,7 @@ export const DashboardPage: React.FC = () => {
             </span>
           </header>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface-variant">
                 Today&apos;s Aarat Sales

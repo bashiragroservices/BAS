@@ -188,7 +188,7 @@ export const PurchasesListPage: React.FC = () => {
         className="bg-light-surface border border-light-outline rounded-md p-4 flex flex-col gap-3"
       >
         <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px] xl:max-w-sm">
+          <div className="relative flex-1 min-w-0 w-full xl:max-w-sm">
             <label htmlFor="purchase-search" className="sr-only">
               Search by purchase number or supplier name
             </label>

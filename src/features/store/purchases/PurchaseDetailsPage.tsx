@@ -149,7 +149,7 @@ export const PurchaseDetailsPage: React.FC = () => {
           </Link>
         </div>
 
-        <div className="bg-light-surface border border-light-outline rounded-md p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="bg-light-surface border border-light-outline rounded-md p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex flex-col gap-2 min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="font-headline text-headline-lg text-light-on-surface">
@@ -232,7 +232,7 @@ export const PurchaseDetailsPage: React.FC = () => {
                 <span className="material-symbols-outlined text-[20px]">more_vert</span>
               </button>
               {moreMenuOpen && (
-                <div className="absolute right-0 mt-2 w-52 bg-light-surface border border-light-outline rounded-md shadow-sm py-1.5 z-30">
+                <div className="absolute right-0 mt-2 w-52 max-w-[calc(100vw-2rem)] bg-light-surface border border-light-outline rounded-md shadow-sm py-1.5 z-30">
                   <button
                     type="button"
                     onClick={() => {

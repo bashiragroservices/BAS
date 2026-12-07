@@ -222,7 +222,7 @@ export const CommodityStockPage: React.FC = () => {
         aria-label="Search and Filters"
         className="bg-light-surface border border-light-outline rounded-md p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3"
       >
-        <div className="relative flex-1 min-w-[240px] xl:max-w-sm">
+        <div className="relative flex-1 min-w-0 w-full xl:max-w-sm">
           <label htmlFor="commodity-search" className="sr-only">
             Search by commodity name, grade or code
           </label>
@@ -531,7 +531,7 @@ export const CommodityStockPage: React.FC = () => {
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 htmlFor="adj-direction"

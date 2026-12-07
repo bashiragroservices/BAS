@@ -756,8 +756,8 @@ export const SaleFormPage: React.FC = () => {
         aria-label="Payment Information and Sale Summary"
         className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start"
       >
-        <article className="lg:col-span-2 bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5">
-          <header className="border-b border-light-outline pb-3.5 flex items-center justify-between gap-3">
+        <article className="lg:col-span-2 bg-light-surface border border-light-outline rounded-md p-4 sm:p-6 flex flex-col gap-5">
+          <header className="border-b border-light-outline pb-3.5 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-headline text-headline-md text-light-on-surface">
               Payment Information
             </h2>

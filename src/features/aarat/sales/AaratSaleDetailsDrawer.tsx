@@ -216,7 +216,7 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
                   <span className="material-symbols-outlined text-[16px]">expand_more</span>
                 </button>
                 {moreOpen && (
-                  <div className="absolute left-0 mt-1.5 w-52 bg-light-surface border border-light-outline rounded-md shadow-sm py-1.5 z-30">
+                  <div className="absolute left-0 mt-1.5 w-52 max-w-[calc(100vw-2rem)] bg-light-surface border border-light-outline rounded-md shadow-sm py-1.5 z-30">
                     <button
                       type="button"
                       onClick={() => {
@@ -287,7 +287,7 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
             >
               Close
             </button>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setReceiptPrintOpen(true)}
@@ -313,7 +313,7 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
         }
       >
         {/* Financial Summary */}
-        <section aria-label="Financial Summary" className="grid grid-cols-3 gap-3">
+        <section aria-label="Financial Summary" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-0.5">
             <span className="font-label text-label-sm text-light-on-surface-variant">
               Net Sale Total
@@ -526,7 +526,7 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 htmlFor="rec-date"

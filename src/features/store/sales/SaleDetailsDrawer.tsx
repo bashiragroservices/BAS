@@ -202,8 +202,8 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 no-print">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 no-print">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setReceiptPrintOpen(true)}
@@ -226,7 +226,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                   </button>
 
                   {moreMenuOpen && (
-                    <div className="absolute left-0 mt-1.5 w-48 bg-light-surface border border-light-outline rounded-md shadow-sm py-1.5 z-30">
+                    <div className="absolute left-0 mt-1.5 w-48 max-w-[calc(100vw-2rem)] bg-light-surface border border-light-outline rounded-md shadow-sm py-1.5 z-30">
                       <button
                         type="button"
                         onClick={() => {
@@ -285,7 +285,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
             >
               Close
             </button>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setReceiptPrintOpen(true)}
@@ -308,7 +308,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
       >
         {/* Financial Summary */}
         <section aria-label="Financial Summary" className="flex flex-col gap-3">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-0.5">
               <span className="font-label text-label-sm text-light-on-surface-variant">
                 Grand Total
@@ -335,7 +335,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
             <div className="flex-1 flex flex-col gap-1.5">
               <div className="flex justify-between font-label text-label-sm text-light-on-surface-variant">
                 <span>Payment Progress</span>
@@ -373,7 +373,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
               View Customer Khata
             </Link>
           </header>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">
                 Customer Name
@@ -595,7 +595,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
         {/* Transaction Information */}
         <section
           aria-label="Transaction Information"
-          className="p-4 rounded bg-light-surface-variant border border-light-outline grid grid-cols-2 gap-x-4 gap-y-2"
+          className="p-4 rounded bg-light-surface-variant border border-light-outline grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2"
         >
           <div>
             <span className="font-label text-label-sm text-light-on-surface-variant">
@@ -646,7 +646,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
               {formatPKR(remaining)}
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label
                 htmlFor="rec-date"
@@ -682,7 +682,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label
                 htmlFor="rec-method"

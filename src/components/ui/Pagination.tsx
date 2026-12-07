@@ -24,8 +24,8 @@ export const Pagination: React.FC<PaginationProps> = ({
   const end = Math.min(totalItems, currentPage * pageSize);
 
   return (
-    <footer className="px-5 py-3.5 border-t border-light-outline bg-light-surface-variant flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div className="flex items-center gap-3">
+    <footer className="px-4 py-3 sm:px-5 sm:py-3.5 border-t border-light-outline bg-light-surface-variant flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
         <span className="font-body text-body-sm text-light-on-surface-variant">
           Showing {start}–{end} of {totalItems} {itemLabel}
         </span>
@@ -41,7 +41,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                 onPageSizeChange(Number(e.target.value));
                 onPageChange(1);
               }}
-              className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-md"
+              className="px-2.5 py-1.5 sm:py-1 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-md"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -53,12 +53,12 @@ export const Pagination: React.FC<PaginationProps> = ({
         )}
       </div>
 
-      <nav aria-label="Pagination" className="inline-flex items-center gap-1">
+      <nav aria-label="Pagination" className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           disabled={currentPage <= 1}
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-          className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant disabled:bg-light-surface-variant disabled:text-light-on-surface-variant disabled:cursor-not-allowed font-label text-label-md cursor-pointer"
+          className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant disabled:bg-light-surface-variant disabled:text-light-on-surface-variant disabled:cursor-not-allowed font-label text-label-md cursor-pointer"
         >
           Previous
         </button>
@@ -67,7 +67,7 @@ export const Pagination: React.FC<PaginationProps> = ({
             key={page}
             type="button"
             onClick={() => onPageChange(page)}
-            className={`px-3 py-1 rounded font-label text-label-md cursor-pointer ${
+            className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-3 py-1 rounded font-label text-label-md cursor-pointer ${
               page === currentPage
                 ? 'bg-light-primary text-light-on-primary'
                 : 'bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant'
@@ -80,7 +80,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           disabled={currentPage >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-          className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant disabled:bg-light-surface-variant disabled:text-light-on-surface-variant disabled:cursor-not-allowed font-label text-label-md cursor-pointer"
+          className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant disabled:bg-light-surface-variant disabled:text-light-on-surface-variant disabled:cursor-not-allowed font-label text-label-md cursor-pointer"
         >
           Next
         </button>

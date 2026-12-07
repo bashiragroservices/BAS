@@ -9,7 +9,8 @@ export const ToastContainer: React.FC = () => {
   return (
     <div
       aria-live="polite"
-      className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center gap-2 pointer-events-none no-print"
+      style={{ top: 'calc(1rem + env(safe-area-inset-top, 0px))' }}
+      className="fixed left-1/2 -translate-x-1/2 z-[100] w-[calc(100vw-1.5rem)] sm:w-auto max-w-md flex flex-col items-center gap-2 pointer-events-none no-print"
     >
       {toasts.map((toast) => {
         const iconName =

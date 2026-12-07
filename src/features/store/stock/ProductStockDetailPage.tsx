@@ -541,7 +541,7 @@ export const ProductStockDetailPage: React.FC = () => {
               </span>
             </header>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-3 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-0.5">
                 <span className="font-label text-label-md text-light-on-surface-variant">
                   Current Stock
@@ -623,7 +623,7 @@ export const ProductStockDetailPage: React.FC = () => {
         <div className="xl:col-span-3 flex flex-col gap-4">
           {/* Stock Movement Summary */}
           <div className="bg-light-surface border border-light-outline rounded-md p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div className="grid grid-cols-3 gap-4 flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 flex-1">
               <div className="flex flex-col gap-0.5">
                 <span className="font-label text-label-md text-light-on-surface-variant">
                   Total Stock In
@@ -632,7 +632,7 @@ export const ProductStockDetailPage: React.FC = () => {
                   +{totalIn} {product.unit}
                 </span>
               </div>
-              <div className="flex flex-col gap-0.5 border-l border-light-outline pl-4">
+              <div className="flex flex-col gap-0.5 border-t pt-3 sm:border-t-0 sm:pt-0 sm:border-l border-light-outline sm:pl-4">
                 <span className="font-label text-label-md text-light-on-surface-variant">
                   Total Stock Out
                 </span>
@@ -640,7 +640,7 @@ export const ProductStockDetailPage: React.FC = () => {
                   -{totalOut} {product.unit}
                 </span>
               </div>
-              <div className="flex flex-col gap-0.5 border-l border-light-outline pl-4">
+              <div className="flex flex-col gap-0.5 border-t pt-3 sm:border-t-0 sm:pt-0 sm:border-l border-light-outline sm:pl-4">
                 <span className="font-label text-label-md text-light-on-surface-variant">
                   Net Stock Change
                 </span>
@@ -691,7 +691,7 @@ export const ProductStockDetailPage: React.FC = () => {
               </div>
 
               <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-                <div className="relative flex-1 min-w-[200px]">
+                <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px]">
                   <label htmlFor="ref-search" className="sr-only">
                     Search by reference number
                   </label>

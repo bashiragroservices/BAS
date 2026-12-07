@@ -557,7 +557,7 @@ export const CommodityDetailPage: React.FC = () => {
               </span>
             </header>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-3 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-0.5">
                 <span className="font-label text-label-md text-light-on-surface-variant">
                   Current Stock
@@ -654,7 +654,7 @@ export const CommodityDetailPage: React.FC = () => {
             </header>
 
             <div className="p-4 border-b border-light-outline bg-light-surface-variant/40 flex flex-wrap items-center gap-2.5">
-              <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:max-w-xs">
                 <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
                   search
                 </span>
