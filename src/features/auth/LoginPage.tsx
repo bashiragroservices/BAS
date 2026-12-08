@@ -11,7 +11,7 @@ export const LoginPage: React.FC = () => {
   const location = useLocation();
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/dashboard';
 
-  const [identity, setIdentity] = useState('hamid@agricommerce.pk');
+  const [identity, setIdentity] = useState('bashiragro@codeenvision.pk');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
