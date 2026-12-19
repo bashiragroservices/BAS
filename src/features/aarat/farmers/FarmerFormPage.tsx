@@ -310,55 +310,56 @@ export const FarmerFormPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Section C: Opening Balance (Add Mode) or Ledger Guard (Edit Mode) */}
-        {!isEdit ? (
-          <section
-            aria-label="Opening Balance"
-            className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5"
-          >
-            <header className="pb-3 border-b border-light-outline flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-headline text-headline-md text-light-on-surface">
-                  Opening Khata Balance
-                </h2>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Optional brought-forward payable balance recorded as an initial opening ledger
-                  entry.
-                </p>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-tertiary-95 text-light-on-tertiary-container font-label text-label-md">
-                Opening Entry
-              </span>
-            </header>
+        {/* Section C: Opening Balance */}
+        <section
+          aria-label="Opening Balance"
+          className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5"
+        >
+          <header className="pb-3 border-b border-light-outline flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-headline text-headline-md text-light-on-surface">
+                Opening Khata Balance
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                {isEdit
+                  ? 'Updating opening payable adjusts the farmer current payable balance and Opening ledger entry automatically.'
+                  : 'Optional brought-forward payable balance recorded as an initial opening ledger entry.'}
+              </p>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-tertiary-95 text-light-on-tertiary-container font-label text-label-md">
+              Opening Entry
+            </span>
+          </header>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="open-bal" className="font-label text-label-lg text-light-on-surface">
-                  Opening Payable (PKR)
-                </label>
-                <input
-                  id="open-bal"
-                  type="number"
-                  min={0}
-                  value={openingBalance}
-                  onChange={(e) => setOpeningBalance(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
-                />
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="open-bal" className="font-label text-label-lg text-light-on-surface">
+                Opening Payable (PKR)
+              </label>
+              <input
+                id="open-bal"
+                type="number"
+                min={0}
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+            </div>
 
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="open-dir" className="font-label text-label-lg text-light-on-surface">
-                  Balance Type
-                </label>
-                <input
-                  id="open-dir"
-                  type="text"
-                  value="Payable to Farmer"
-                  readOnly
-                  className="w-full px-3.5 py-2.5 rounded bg-light-background border border-light-outline text-light-on-surface-variant font-body text-body-md cursor-not-allowed"
-                />
-              </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="open-dir" className="font-label text-label-lg text-light-on-surface">
+                Balance Type
+              </label>
+              <input
+                id="open-dir"
+                type="text"
+                value="Payable to Farmer"
+                readOnly
+                className="w-full px-3.5 py-2.5 rounded bg-light-background border border-light-outline text-light-on-surface-variant font-body text-body-md cursor-not-allowed"
+              />
+            </div>
 
+            {!isEdit && (
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="open-date" className="font-label text-label-lg text-light-on-surface">
                   As-Of Date
@@ -371,24 +372,9 @@ export const FarmerFormPage: React.FC = () => {
                   className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
                 />
               </div>
-            </div>
-          </section>
-        ) : (
-          <section className="bg-tertiary-95 border border-harvest-amber/40 rounded-md p-5 flex items-start gap-3">
-            <span className="material-symbols-outlined text-[20px] text-tertiary-40 mt-0.5">
-              lock
-            </span>
-            <div className="flex flex-col gap-1">
-              <span className="font-headline text-headline-sm text-light-on-tertiary-container">
-                Khata Balance Protected During Profile Edit
-              </span>
-              <p className="font-body text-body-sm text-light-on-tertiary-container">
-                Updating farmer contact details never edits ledger balances directly. Use{' '}
-                <strong>Make Payment</strong> or an Adjustment entry on Farmer Khata Details.
-              </p>
-            </div>
-          </section>
-        )}
+            )}
+          </div>
+        </section>
 
         {/* Form Actions */}
         <footer className="flex flex-wrap items-center justify-end gap-3 pt-2 pb-6">

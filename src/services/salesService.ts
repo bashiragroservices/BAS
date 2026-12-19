@@ -51,4 +51,12 @@ export const salesService = {
     }
     mockStore.reverseSale(saleId);
   },
+
+  async remove(saleId: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/sales/${saleId}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
 };

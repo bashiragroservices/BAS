@@ -69,3 +69,16 @@ export function formatIsoToDisplayDate(isoDate: string): string {
   if (!monthLabel || !day || !year) return isoDate;
   return `${day} ${monthLabel} ${year}`;
 }
+
+export function parseDisplayDateToIso(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const m = /^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/.exec(trimmed);
+  if (m) {
+    const idx = DISPLAY_MONTHS.findIndex((mon) => mon.toLowerCase() === m[2]!.toLowerCase());
+    if (idx !== -1) {
+      return `${m[3]}-${String(idx + 1).padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
+    }
+  }
+  return todayIsoDate();
+}

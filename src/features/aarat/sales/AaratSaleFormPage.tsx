@@ -37,16 +37,24 @@ export const AaratSaleFormPage: React.FC = () => {
     enabled: Boolean(editId),
   });
 
-  const [customerCode, setCustomerCode] = useState('CUS-002');
+  const [isWalkIn, setIsWalkIn] = useState(false);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [customerCode, setCustomerCode] = useState('');
   const [saleDate, setSaleDate] = useState(() => todayIsoDate());
   const [dispatchRef, setDispatchRef] = useState('');
   const [rows, setRows] = useState<SaleRow[]>([
-    { id: 'r1', commodityCode: 'CMD-101', qty: 40, unit: 'Mann', rate: 4500, discount: 0 },
+    { id: 'r1', commodityCode: '', qty: 40, unit: 'Mann', rate: 0, discount: 0 },
   ]);
   const [overallDeduction, setOverallDeduction] = useState(0);
+  const [shippingFee, setShippingFee] = useState(0);
+  const [applyAdvance, setApplyAdvance] = useState(true);
+  const [advanceInput, setAdvanceInput] = useState<string | null>(null);
   const [receivedNow, setReceivedNow] = useState(0);
   const [payMethod, setPayMethod] = useState('Bank Transfer');
   const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [custModalOpen, setCustModalOpen] = useState(false);
@@ -59,7 +67,15 @@ export const AaratSaleFormPage: React.FC = () => {
 
   useEffect(() => {
     if (existing) {
-      setCustomerCode(existing.customerCode);
+      const walkIn = Boolean(existing.isWalkIn || existing.customerCode === 'WALK-IN');
+      setIsWalkIn(walkIn);
+      if (walkIn) {
+        setWalkInName(existing.customerName === 'Walk-in Customer' ? '' : existing.customerName);
+        setWalkInPhone(existing.customerPhone || '');
+        setCustomerCode('');
+      } else {
+        setCustomerCode(existing.customerCode);
+      }
       setSaleDate(existing.isoDate || todayIsoDate());
       setDispatchRef(existing.dispatchRef || '');
       setRows([
@@ -73,33 +89,36 @@ export const AaratSaleFormPage: React.FC = () => {
         },
       ]);
       setOverallDeduction(0);
+      setShippingFee(existing.shippingFee ?? 0);
+      setAdvanceInput(existing.advanceApplied !== undefined ? String(existing.advanceApplied) : null);
+      setApplyAdvance(
+        !walkIn && ((existing.advanceApplied ?? 0) > 0 || existing.status === 'Draft'),
+      );
       setReceivedNow(existing.receivedAmount);
       setNotes(existing.notes || '');
     }
   }, [existing]);
 
   useEffect(() => {
-    if (!editId && customers.length > 0 && !customers.some((c) => c.code === customerCode)) {
-      setCustomerCode(customers[0]!.code);
+    if (
+      !editId &&
+      !isWalkIn &&
+      customers.length > 0 &&
+      !customers.some((c) => c.code === customerCode)
+    ) {
+      const first = customers.find((c) => c.status === 'Active') ?? customers[0]!;
+      setCustomerCode(first.code);
     }
-  }, [editId, customers, customerCode]);
-
-  useEffect(() => {
-    if (!editId && commodities.length > 0) {
-      setRows((prev) =>
-        prev.map((row) => {
-          if (commodities.some((c) => c.code === row.commodityCode)) return row;
-          const first = commodities[0]!;
-          return { ...row, commodityCode: first.code, rate: first.refSaleRatePerMann || row.rate };
-        }),
-      );
-    }
-  }, [editId, commodities]);
+  }, [editId, isWalkIn, customers, customerCode]);
 
   const selectedCustomer = useMemo(
-    () => customers.find((c) => c.code === customerCode) ?? customers[0],
-    [customers, customerCode],
+    () => (isWalkIn ? undefined : customers.find((c) => c.code === customerCode)),
+    [isWalkIn, customers, customerCode],
   );
+
+  const isPostedEdit = Boolean(editId && existing?.status === 'Posted');
+  const isReversed = Boolean(editId && existing?.status === 'Reversed');
+  const hasLinkedPayments = isPostedEdit && (existing?.receivedAmount ?? 0) > 0;
 
   const metrics = useMemo(() => {
     let subtotal = 0;
@@ -108,17 +127,41 @@ export const AaratSaleFormPage: React.FC = () => {
     let hasExceeded = false;
 
     rows.forEach((r) => {
-      const cmd = commodities.find((c) => c.code === r.commodityCode) ?? commodities[0];
+      const cmd = commodities.find((c) => c.code === r.commodityCode);
       const kgPerMann = cmd?.kgPerMann || 40;
       const qtyMann = r.unit === 'kg' ? r.qty / kgPerMann : r.qty;
       totalMann += qtyMann;
-      if (cmd && qtyMann > cmd.availMann) hasExceeded = true;
+      const effectiveAvailMann = cmd
+        ? cmd.availMann + (isPostedEdit && existing?.commodityCode === cmd.code ? existing.qtyInMann : 0)
+        : 0;
+      if (cmd && qtyMann > effectiveAvailMann) hasExceeded = true;
       totalRowDiscounts += roundPKR(r.discount);
       subtotal += Math.max(0, roundPKR(r.qty * r.rate) - roundPKR(r.discount));
     });
 
-    const grandTotal = Math.max(0, subtotal - roundPKR(overallDeduction));
-    const effectiveReceived = Math.min(grandTotal, roundPKR(receivedNow));
+    const grandTotal = Math.max(0, subtotal - roundPKR(overallDeduction)) + roundPKR(shippingFee);
+    const availableAdvance =
+      !isWalkIn && !isPostedEdit && selectedCustomer && selectedCustomer.aaratBalance < 0
+        ? roundPKR(Math.abs(selectedCustomer.aaratBalance))
+        : 0;
+    const maxAdvanceApplicable = Math.min(availableAdvance, grandTotal);
+    const effectiveAdvanceApplied =
+      isPostedEdit && existing
+        ? existing.advanceApplied ?? 0
+        : applyAdvance && availableAdvance > 0
+          ? Math.min(
+              maxAdvanceApplicable,
+              Math.max(
+                0,
+                advanceInput !== null ? roundPKR(Number(advanceInput) || 0) : maxAdvanceApplicable,
+              ),
+            )
+          : 0;
+    const maxCashAllowed = Math.max(0, grandTotal - effectiveAdvanceApplied);
+    const cashNow = Math.min(maxCashAllowed, roundPKR(receivedNow));
+    const effectiveReceived =
+      isPostedEdit && existing ? existing.receivedAmount : effectiveAdvanceApplied + cashNow;
+    const belowReceivedFloor = isPostedEdit && existing ? grandTotal < existing.receivedAmount : false;
     const remaining = Math.max(0, grandTotal - effectiveReceived);
     const stockBlocked = hasExceeded;
     const payStatus =
@@ -129,31 +172,52 @@ export const AaratSaleFormPage: React.FC = () => {
       totalMann,
       totalKg: Math.round(totalMann * 40),
       totalDiscount: totalRowDiscounts + roundPKR(overallDeduction),
+      shippingFee: roundPKR(shippingFee),
+      availableAdvance,
+      maxAdvanceApplicable,
+      effectiveAdvanceApplied,
+      maxCashAllowed,
+      cashNow,
       grandTotal,
       effectiveReceived,
+      belowReceivedFloor,
       remaining,
       hasExceeded,
       stockBlocked,
       payStatus,
     };
-  }, [rows, commodities, overallDeduction, receivedNow]);
+  }, [
+    rows,
+    commodities,
+    overallDeduction,
+    shippingFee,
+    receivedNow,
+    applyAdvance,
+    advanceInput,
+    isWalkIn,
+    selectedCustomer,
+    isPostedEdit,
+    existing,
+  ]);
 
   const primaryRow = rows[0];
-  const primaryCommodity =
-    commodities.find((c) => c.code === primaryRow?.commodityCode) ?? commodities[0];
+  const primaryCommodity = commodities.find((c) => c.code === primaryRow?.commodityCode);
 
   const buildPayload = (status: 'Posted' | 'Draft') => ({
     id: editId,
     date: formatIsoToDisplayDate(saleDate),
     isoDate: saleDate,
-    customerCode: selectedCustomer?.code || 'CUS-002',
-    customerName: selectedCustomer?.name || 'Ali Traders',
-    customerPhone: selectedCustomer?.phone || '0301-7654321',
-    commodityCode: primaryCommodity?.code || 'CMD-101',
+    isWalkIn,
+    customerCode: isWalkIn ? 'WALK-IN' : selectedCustomer?.code || '',
+    customerName: isWalkIn
+      ? walkInName.trim() || 'Walk-in Customer'
+      : selectedCustomer?.name || '',
+    customerPhone: isWalkIn ? walkInPhone.trim() : selectedCustomer?.phone || '',
+    commodityCode: primaryCommodity?.code || '',
     commodityName:
       rows.length > 1 && primaryCommodity
         ? `${primaryCommodity.name} (+${rows.length - 1})`
-        : primaryCommodity?.name || 'Super Basmati Paddy',
+        : primaryCommodity?.name || '',
     qty: rows.length === 1 ? primaryRow.qty : Math.round(metrics.totalMann * 100) / 100,
     unit: rows.length === 1 ? primaryRow.unit : ('Mann' as const),
     qtyInMann: Math.round(metrics.totalMann * 100) / 100,
@@ -164,35 +228,102 @@ export const AaratSaleFormPage: React.FC = () => {
           ? roundPKR(metrics.subtotal / metrics.totalMann)
           : 0,
     discount: metrics.totalDiscount,
+    shippingFee: metrics.shippingFee,
     totalAmount: metrics.grandTotal,
-    receivedAmount: metrics.effectiveReceived,
+    advanceApplied: !isWalkIn && status === 'Posted' ? metrics.effectiveAdvanceApplied : 0,
+    receivedAmount: status === 'Posted' ? metrics.cashNow : 0,
     status,
     dispatchRef: dispatchRef.trim() || undefined,
     notes: [payMethod, notes].filter(Boolean).join(' · ') || undefined,
   });
 
+  const validateBeforePost = (): boolean => {
+    setFormError(null);
+    if (!isWalkIn && !selectedCustomer) {
+      setFormError('Please select a customer or enable Walk-in Customer.');
+      return false;
+    }
+    if (rows.length === 0 || rows.some((r) => !r.commodityCode)) {
+      setFormError('Please select a commodity for every line item.');
+      return false;
+    }
+    if (rows.some((r) => r.qty <= 0)) {
+      setFormError('All line items must have quantity greater than zero.');
+      return false;
+    }
+    if (metrics.belowReceivedFloor && existing) {
+      setFormError(
+        `Sale total (${formatPKR(metrics.grandTotal)}) cannot be less than already received amount (${formatPKR(existing.receivedAmount)}).`,
+      );
+      return false;
+    }
+    if (metrics.stockBlocked) {
+      setFormError('Requested quantity exceeds available commodity stock.');
+      return false;
+    }
+    return true;
+  };
+
+  const validateAndOpenConfirm = () => {
+    if (!validateBeforePost()) return;
+    setConfirmOpen(true);
+  };
+
   const handleSaveDraft = async () => {
+    if (submitting) return;
+    setFormError(null);
+    if (!isWalkIn && !selectedCustomer) {
+      setFormError('Please select a customer or enable Walk-in Customer.');
+      return;
+    }
+    if (rows.length === 0 || rows.some((r) => !r.commodityCode)) {
+      setFormError('Please select a commodity for every line item.');
+      return;
+    }
+    setSubmitting(true);
     try {
       await aaratService.saveSale(buildPayload('Draft'));
       await queryClient.invalidateQueries();
       showToast('Aarat sale saved as Draft', 'success');
       navigate('/aarat/sales');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save Aarat sale draft', 'error');
+      const msg = err instanceof Error ? err.message : 'Unable to save Aarat sale draft';
+      setFormError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleConfirmPost = async () => {
+  const submitPostedSale = async (andPrint: boolean) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const saved = await aaratService.saveSale(buildPayload('Posted'));
       await queryClient.invalidateQueries();
       setConfirmOpen(false);
-      showToast('Aarat Sale posted! Commodity Stock and Aarat Customer Khata updated.', 'success');
-      navigate(`/aarat/sales/${saved.id}`);
+      showToast(
+        isPostedEdit
+          ? 'Aarat Sale updated! Commodity Stock and Customer Khata reconciled.'
+          : 'Aarat Sale posted! Commodity Stock and Aarat Customer Khata updated.',
+        'success',
+      );
+      navigate(`/aarat/sales/${saved.id}`, andPrint ? { state: { openPrint: true } } : undefined);
     } catch (err) {
       setConfirmOpen(false);
-      showToast(err instanceof Error ? err.message : 'Unable to post Aarat sale', 'error');
+      const msg = err instanceof Error ? err.message : 'Unable to post Aarat sale';
+      setFormError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const handleConfirmPost = () => submitPostedSale(false);
+
+  const handleSavePostAndPrint = async () => {
+    if (!validateBeforePost()) return;
+    await submitPostedSale(true);
   };
 
   const handleAddCustomer = async (e: React.FormEvent) => {
@@ -221,6 +352,7 @@ export const AaratSaleFormPage: React.FC = () => {
         ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: ['customers'] });
+      setIsWalkIn(false);
       setCustomerCode(created.code);
       setCustModalOpen(false);
       setCName('');
@@ -235,15 +367,14 @@ export const AaratSaleFormPage: React.FC = () => {
   };
 
   const addRow = () => {
-    const fallback = commodities[1] ?? commodities[0];
     setRows((prev) => [
       ...prev,
       {
         id: `r-${Date.now()}`,
-        commodityCode: fallback?.code || 'CMD-102',
+        commodityCode: '',
         qty: 10,
         unit: 'Mann',
-        rate: fallback?.refSaleRatePerMann || 4100,
+        rate: 0,
         discount: 0,
       },
     ]);
@@ -284,24 +415,69 @@ export const AaratSaleFormPage: React.FC = () => {
           >
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            disabled={metrics.stockBlocked || rows.length === 0}
-            onClick={() => setConfirmOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>Save &amp; Post Sale</span>
-          </button>
+          {!isPostedEdit && !isReversed && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSaveDraft}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              Save as Draft
+            </button>
+          )}
+          {!isReversed && (
+            <>
+              <button
+                type="button"
+                disabled={submitting || metrics.stockBlocked || metrics.belowReceivedFloor || rows.length === 0}
+                onClick={validateAndOpenConfirm}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-surface border border-light-primary text-light-primary hover:bg-primary-99 font-label text-label-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>{isPostedEdit ? 'Save & Update Sale' : 'Save & Post Sale'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={submitting || metrics.stockBlocked || metrics.belowReceivedFloor || rows.length === 0}
+                onClick={handleSavePostAndPrint}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">print</span>
+                <span>{isPostedEdit ? 'Save, Update & Print' : 'Save, Post & Print'}</span>
+              </button>
+            </>
+          )}
         </div>
       </section>
+
+      {isReversed && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          This Aarat sale invoice is Reversed and cannot be edited.
+        </div>
+      )}
+
+      {formError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm flex items-center gap-2"
+        >
+          <span className="material-symbols-outlined text-[18px]">error</span>
+          <span>{formError}</span>
+        </div>
+      )}
+
+      {metrics.belowReceivedFloor && existing && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          Sale total ({formatPKR(metrics.grandTotal)}) cannot be less than already received amount (
+          {formatPKR(existing.receivedAmount)}).
+        </div>
+      )}
 
       {/* Error Banner */}
       {metrics.stockBlocked && (
@@ -323,39 +499,129 @@ export const AaratSaleFormPage: React.FC = () => {
           <h2 className="font-headline text-headline-md text-light-on-surface">
             Customer Information
           </h2>
-          <button
-            type="button"
-            onClick={() => setCustModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px]">person_add</span>
-            <span>Add New Customer</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isWalkIn}
+              disabled={hasLinkedPayments || isReversed}
+              onClick={() => {
+                const next = !isWalkIn;
+                setIsWalkIn(next);
+                setFormError(null);
+                if (next) {
+                  setApplyAdvance(false);
+                  setAdvanceInput(null);
+                } else if (!customerCode) {
+                  const first = customers.find((c) => c.status === 'Active') ?? customers[0];
+                  if (first) {
+                    setCustomerCode(first.code);
+                    setApplyAdvance(first.aaratBalance < 0);
+                  }
+                }
+              }}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded border font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                isWalkIn
+                  ? 'bg-primary-95 border-light-primary text-light-primary'
+                  : 'bg-light-surface border-light-outline text-light-on-surface hover:bg-light-surface-variant'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {isWalkIn ? 'toggle_on' : 'toggle_off'}
+              </span>
+              <span>Walk-in Customer</span>
+            </button>
+            {!isWalkIn && (
+              <button
+                type="button"
+                onClick={() => setCustModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">person_add</span>
+                <span>Add New Customer</span>
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="lg:col-span-2">
-            <label
-              htmlFor="customer-select"
-              className="block font-label text-label-lg text-light-on-surface mb-1.5"
-            >
-              Customer (Shared Ledger) <span className="text-error-30">*</span>
-            </label>
-            <select
-              id="customer-select"
-              value={customerCode}
-              onChange={(e) => setCustomerCode(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-            >
-              {customers
-                .filter((c) => c.status === 'Active' || c.code === customerCode)
-                .map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name} — {c.phone}
-                  </option>
-                ))}
-            </select>
-          </div>
+          {isWalkIn ? (
+            <>
+              <div>
+                <label
+                  htmlFor="aarat-walkin-name"
+                  className="block font-label text-label-lg text-light-on-surface mb-1.5"
+                >
+                  Walk-in Name (Optional)
+                </label>
+                <input
+                  id="aarat-walkin-name"
+                  type="text"
+                  disabled={isReversed}
+                  value={walkInName}
+                  onChange={(e) => setWalkInName(e.target.value)}
+                  placeholder="Walk-in Customer"
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="aarat-walkin-phone"
+                  className="block font-label text-label-lg text-light-on-surface mb-1.5"
+                >
+                  Phone Number (Optional)
+                </label>
+                <input
+                  id="aarat-walkin-phone"
+                  type="tel"
+                  disabled={isReversed}
+                  value={walkInPhone}
+                  onChange={(e) => setWalkInPhone(e.target.value)}
+                  placeholder="e.g. 0300-1234567"
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md tabular-nums disabled:opacity-60"
+                />
+              </div>
+            </>
+          ) : (
+            <div className="lg:col-span-2">
+              <label
+                htmlFor="customer-select"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Customer (Shared Ledger) <span className="text-error-30">*</span>
+              </label>
+              <select
+                id="customer-select"
+                value={customerCode}
+                disabled={hasLinkedPayments || isReversed}
+                onChange={(e) => {
+                  setCustomerCode(e.target.value);
+                  const nextCust = customers.find((c) => c.code === e.target.value);
+                  setApplyAdvance(Boolean(nextCust && nextCust.aaratBalance < 0));
+                  setAdvanceInput(null);
+                }}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <option value="" disabled>
+                  -- Select Customer --
+                </option>
+                {customers
+                  .filter((c) => c.status === 'Active' || c.code === customerCode)
+                  .map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                      {c.phone ? ` — ${c.phone}` : ''}
+                      {c.aaratBalance < 0 ? ` (Adv: PKR ${Math.abs(c.aaratBalance)})` : ''}
+                    </option>
+                  ))}
+              </select>
+              {hasLinkedPayments && (
+                <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                  Customer cannot be changed after payments are recorded.
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <label
@@ -409,7 +675,15 @@ export const AaratSaleFormPage: React.FC = () => {
         </div>
 
         {/* Selected Customer Strip */}
-        {selectedCustomer && (
+        {isWalkIn ? (
+          <div className="px-4 py-3 rounded bg-primary-95/50 border border-light-outline flex items-center gap-2 text-light-on-surface-variant font-body text-body-sm">
+            <span className="material-symbols-outlined text-[18px] text-light-primary">person_outline</span>
+            <span>
+              Walk-in counter sale ({walkInName.trim() || 'Walk-in Customer'}
+              {walkInPhone.trim() ? ` — ${walkInPhone.trim()}` : ''}) — no Khata ledger account will be created.
+            </span>
+          </div>
+        ) : selectedCustomer ? (
           <div className="p-4 rounded bg-light-surface-variant border border-light-outline grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
             <div className="flex flex-col gap-0.5">
               <span className="font-label text-label-sm text-light-on-surface-variant">
@@ -424,7 +698,7 @@ export const AaratSaleFormPage: React.FC = () => {
                 Phone &amp; Address
               </span>
               <span className="font-body text-body-sm text-light-on-surface">
-                {selectedCustomer.phone} · {selectedCustomer.address}
+                {[selectedCustomer.phone, selectedCustomer.address].filter(Boolean).join(' · ') || '—'}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
@@ -445,7 +719,7 @@ export const AaratSaleFormPage: React.FC = () => {
               </Link>
             </div>
           </div>
-        )}
+        ) : null}
       </section>
 
       {/* 2. Commodity Sale Items */}
@@ -500,7 +774,7 @@ export const AaratSaleFormPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-light-outline">
               {rows.map((r, idx) => {
-                const cmd = commodities.find((c) => c.code === r.commodityCode) ?? commodities[0];
+                const cmd = commodities.find((c) => c.code === r.commodityCode);
                 const lineTotal = Math.max(0, roundPKR(r.qty * r.rate) - roundPKR(r.discount));
                 return (
                   <tr key={r.id}>
@@ -519,6 +793,9 @@ export const AaratSaleFormPage: React.FC = () => {
                         }}
                         className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
                       >
+                        <option value="" disabled>
+                          -- Select Commodity --
+                        </option>
                         {commodities
                           .filter((c) => c.status === 'Active' || c.code === r.commodityCode)
                           .map((c) => (
@@ -529,7 +806,7 @@ export const AaratSaleFormPage: React.FC = () => {
                       </select>
                     </td>
                     <td className="px-3 py-3 font-label text-label-md text-light-on-secondary-container whitespace-nowrap tabular-nums">
-                      {formatNumber(cmd?.availMann ?? 0, 1)} Mann
+                      {cmd ? `${formatNumber(cmd.availMann, 1)} Mann` : '—'}
                     </td>
                     <td className="px-3 py-3">
                       <input
@@ -660,6 +937,47 @@ export const AaratSaleFormPage: React.FC = () => {
             </span>
           </header>
 
+          {metrics.availableAdvance > 0 && !isPostedEdit && !isReversed && (
+            <div className="p-4 rounded bg-secondary-95/60 border border-agriculture-green/35 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex flex-col gap-0.5">
+                <label className="inline-flex items-center gap-2 font-label text-label-lg text-light-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyAdvance}
+                    onChange={(e) => setApplyAdvance(e.target.checked)}
+                    className="w-4 h-4 accent-light-primary rounded"
+                  />
+                  <span>Deduct from Customer Aarat Advance Credit</span>
+                </label>
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  Available advance balance:{' '}
+                  <strong className="text-agriculture-green">
+                    {formatPKR(metrics.availableAdvance)}
+                  </strong>
+                </span>
+              </div>
+              {applyAdvance && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <label
+                    htmlFor="aarat-advance-apply"
+                    className="font-label text-label-md text-light-on-surface-variant"
+                  >
+                    Deduct (PKR):
+                  </label>
+                  <input
+                    id="aarat-advance-apply"
+                    type="number"
+                    min={0}
+                    max={metrics.maxAdvanceApplicable}
+                    value={metrics.effectiveAdvanceApplied}
+                    onChange={(e) => setAdvanceInput(e.target.value)}
+                    className="w-32 px-2.5 py-1.5 rounded bg-light-surface border border-light-outline text-right font-body text-body-md tabular-nums"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -667,25 +985,33 @@ export const AaratSaleFormPage: React.FC = () => {
                   htmlFor="received-now"
                   className="block font-label text-label-lg text-light-on-surface"
                 >
-                  Received Now (PKR)
+                  {isPostedEdit ? 'Total Settled (PKR)' : 'Cash / Bank Paid Now (PKR)'}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setReceivedNow(metrics.grandTotal)}
-                  className="font-label text-label-sm text-light-primary hover:underline cursor-pointer"
-                >
-                  Full Amount
-                </button>
+                {!isPostedEdit && !isReversed && (
+                  <button
+                    type="button"
+                    onClick={() => setReceivedNow(metrics.maxCashAllowed)}
+                    className="font-label text-label-sm text-light-primary hover:underline cursor-pointer"
+                  >
+                    {metrics.effectiveAdvanceApplied > 0 ? 'Remaining Cash' : 'Full Amount'}
+                  </button>
+                )}
               </div>
               <input
                 id="received-now"
                 type="number"
                 min={0}
-                max={metrics.grandTotal}
-                value={receivedNow}
+                max={metrics.maxCashAllowed}
+                value={isPostedEdit && existing ? existing.receivedAmount : receivedNow}
+                disabled={isPostedEdit || isReversed}
                 onChange={(e) => setReceivedNow(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
               />
+              {isPostedEdit && (
+                <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                  Edit or delete existing payments from Sale Details or Customer Khata.
+                </p>
+              )}
             </div>
 
             <div>
@@ -786,6 +1112,23 @@ export const AaratSaleFormPage: React.FC = () => {
                 className="w-28 px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-right text-light-on-surface font-body text-body-sm tabular-nums"
               />
             </div>
+            <div className="flex items-center justify-between gap-4">
+              <label
+                htmlFor="aarat-shipping-fee"
+                className="font-body text-body-sm text-light-on-surface-variant"
+              >
+                Shipping Fee (PKR)
+              </label>
+              <input
+                id="aarat-shipping-fee"
+                type="number"
+                min={0}
+                disabled={isReversed}
+                value={shippingFee}
+                onChange={(e) => setShippingFee(Math.max(0, Number(e.target.value)))}
+                className="w-28 px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-right text-light-on-surface font-body text-body-sm tabular-nums disabled:opacity-60"
+              />
+            </div>
             <div className="pt-3 border-t border-light-outline flex flex-col gap-1">
               <dt className="font-label text-label-md text-light-on-surface-variant">Grand Total</dt>
               <dd className="font-metric text-metric-lg text-light-primary tabular-nums">
@@ -807,8 +1150,9 @@ export const AaratSaleFormPage: React.FC = () => {
         <div className="flex items-center gap-2 text-light-on-surface-variant">
           <span className="material-symbols-outlined text-[18px] text-light-primary">info</span>
           <span className="font-body text-body-sm">
-            Posting deducts Commodity Stock and creates an Aarat division receivable in Customer
-            Khata.
+            {isWalkIn
+              ? 'Posting deducts Commodity Stock and records any payment received.'
+              : 'Posting deducts Commodity Stock and creates an Aarat division receivable in Customer Khata.'}
           </span>
         </div>
 
@@ -819,22 +1163,38 @@ export const AaratSaleFormPage: React.FC = () => {
           >
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg cursor-pointer"
-          >
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            disabled={metrics.stockBlocked || rows.length === 0}
-            onClick={() => setConfirmOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg disabled:opacity-50 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>Save &amp; Post Sale</span>
-          </button>
+          {!isPostedEdit && !isReversed && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSaveDraft}
+              className="px-4 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg cursor-pointer disabled:opacity-60"
+            >
+              Save as Draft
+            </button>
+          )}
+          {!isReversed && (
+            <>
+              <button
+                type="button"
+                disabled={submitting || metrics.stockBlocked || metrics.belowReceivedFloor || rows.length === 0}
+                onClick={validateAndOpenConfirm}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded bg-light-surface border border-light-primary text-light-primary hover:bg-primary-99 font-label text-label-lg disabled:opacity-50 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>{isPostedEdit ? 'Save & Update Sale' : 'Save & Post Sale'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={submitting || metrics.stockBlocked || metrics.belowReceivedFloor || rows.length === 0}
+                onClick={handleSavePostAndPrint}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg disabled:opacity-50 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">print</span>
+                <span>{isPostedEdit ? 'Save, Update & Print' : 'Save, Post & Print'}</span>
+              </button>
+            </>
+          )}
         </div>
       </footer>
 
@@ -870,12 +1230,11 @@ export const AaratSaleFormPage: React.FC = () => {
                 htmlFor="new-cust-phone"
                 className="block font-label text-label-lg text-light-on-surface mb-1.5"
               >
-                Phone Number <span className="text-error-30">*</span>
+                Phone Number (Optional)
               </label>
               <input
                 id="new-cust-phone"
                 type="tel"
-                required
                 value={cPhone}
                 onChange={(e) => setCPhone(e.target.value)}
                 placeholder="0300-1234567"
@@ -962,12 +1321,16 @@ export const AaratSaleFormPage: React.FC = () => {
       >
         <div className="flex flex-col gap-4">
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Posting will deduct commodity stock and record the Aarat receivable in Customer Khata.
+            {isWalkIn
+              ? 'Posting will deduct commodity stock and record any payment received.'
+              : 'Posting will deduct commodity stock and record the Aarat receivable in Customer Khata.'}
           </p>
           <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-2 text-body-sm">
             <div className="flex justify-between">
               <span className="text-light-on-surface-variant">Customer:</span>
-              <strong>{selectedCustomer?.name}</strong>
+              <strong>
+                {isWalkIn ? walkInName.trim() || 'Walk-in Customer' : selectedCustomer?.name}
+              </strong>
             </div>
             <div className="flex justify-between">
               <span className="text-light-on-surface-variant">Stock Out:</span>
@@ -986,7 +1349,7 @@ export const AaratSaleFormPage: React.FC = () => {
               </span>
             </div>
           </div>
-          <div className="flex items-center justify-end gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={() => setConfirmOpen(false)}
@@ -996,10 +1359,21 @@ export const AaratSaleFormPage: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={submitting}
               onClick={handleConfirmPost}
-              className="px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-surface border border-light-primary text-light-primary hover:bg-primary-99 font-label text-label-lg cursor-pointer disabled:opacity-60"
             >
-              Confirm &amp; Post
+              <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <span>Confirm &amp; Post</span>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitPostedSale(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[18px]">print</span>
+              <span>Post &amp; Print</span>
             </button>
           </div>
         </div>

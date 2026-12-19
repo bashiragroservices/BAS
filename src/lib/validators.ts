@@ -30,7 +30,15 @@ export const supplierPartySchema = z.object({
 
 export const customerPartySchema = z.object({
   name: z.string().trim().min(2, 'Customer name is required').max(140),
-  phone: z.string().trim().min(7, 'Valid phone number is required').max(30),
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((v) => v === '' || v.length >= 7, {
+      message: 'Valid phone number (min 7 characters) or leave blank',
+    })
+    .optional()
+    .default(''),
   address: z.string().trim().min(2, 'City / Mandi address is required').max(240),
   openingBalance: z.coerce.number().min(0, 'Opening Store balance cannot be negative').max(999999999).default(0),
   openingAaratBalance: z.coerce.number().min(0, 'Opening Aarat balance cannot be negative').max(999999999).default(0),

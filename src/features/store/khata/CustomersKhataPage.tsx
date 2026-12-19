@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { customerPartySchema } from '@/lib/validators';
+import { Customer } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
 import { Modal } from '@/components/ui/Modal';
@@ -16,7 +18,9 @@ export const CustomersKhataPage: React.FC = () => {
 
   const [division, setDivision] = useState<'all' | 'store' | 'aarat'>('all');
   const [search, setSearch] = useState('');
-  const [balanceFilter, setBalanceFilter] = useState<'all' | 'outstanding' | 'zero'>('all');
+  const [balanceFilter, setBalanceFilter] = useState<'all' | 'outstanding' | 'zero' | 'advance'>(
+    'all',
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive'>('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -32,6 +36,25 @@ export const CustomersKhataPage: React.FC = () => {
   const [newNotes, setNewNotes] = useState('');
   const [newStatus, setNewStatus] = useState<'Active' | 'Inactive'>('Active');
   const [addErr, setAddErr] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await khataService.deleteCustomer(deleteTarget.code);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted customer ${deleteTarget.name}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Unable to delete customer');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: customers = [] } = useQuery({
     queryKey: ['customers'],
@@ -51,14 +74,16 @@ export const CustomersKhataPage: React.FC = () => {
           ? c.aaratBalance
           : c.storeBalance + c.aaratBalance;
 
-    const totalReceivables = relevant.reduce((s, c) => s + getBal(c), 0);
+    const totalReceivables = relevant.reduce((s, c) => s + Math.max(0, getBal(c)), 0);
     const outstandingCount = relevant.filter((c) => getBal(c) > 0).length;
     const zeroCount = relevant.filter((c) => getBal(c) === 0).length;
+    const totalAdvanceCredits = relevant.reduce((s, c) => s + Math.max(0, -getBal(c)), 0);
     return {
       totalCustomers: relevant.length,
       totalReceivables,
       outstandingCount,
       zeroCount,
+      totalAdvanceCredits,
     };
   }, [customers, division]);
 
@@ -81,7 +106,11 @@ export const CustomersKhataPage: React.FC = () => {
         c.code.toLowerCase().includes(q);
       const matchesBal =
         balanceFilter === 'all' ||
-        (balanceFilter === 'outstanding' ? divBal > 0 : divBal === 0);
+        (balanceFilter === 'outstanding'
+          ? divBal > 0
+          : balanceFilter === 'advance'
+            ? divBal < 0
+            : divBal === 0);
       const matchesSt = statusFilter === 'all' || c.status === statusFilter;
       const matchesDt = !dateFilter || c.isoDate === dateFilter;
       return matchesDiv && matchesQ && matchesBal && matchesSt && matchesDt;
@@ -312,17 +341,20 @@ export const CustomersKhataPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
+              <select
               aria-label="Filter by balance"
               value={balanceFilter}
               onChange={(e) => {
-                setBalanceFilter(e.target.value as 'all' | 'outstanding' | 'zero');
+                setBalanceFilter(
+                  e.target.value as 'all' | 'outstanding' | 'zero' | 'advance',
+                );
                 setPage(1);
               }}
               className="px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
             >
               <option value="all">All Customers</option>
               <option value="outstanding">Outstanding</option>
+              <option value="advance">Advance Credit</option>
               <option value="zero">Zero Balance</option>
             </select>
 
@@ -442,32 +474,44 @@ export const CustomersKhataPage: React.FC = () => {
                         </Link>
                       </td>
                       <td className="px-2 py-3.5 font-body text-body-md text-light-on-surface tabular-nums whitespace-nowrap">
-                        {c.phone}
+                        {c.phone || '—'}
                       </td>
                       <td
                         className={`px-2 py-3.5 text-right font-body text-body-md tabular-nums whitespace-nowrap ${
                           c.storeBalance > 0
                             ? 'text-light-on-secondary-container font-medium'
-                            : 'text-light-on-surface-variant'
+                            : c.storeBalance < 0
+                              ? 'text-agriculture-green font-medium'
+                              : 'text-light-on-surface-variant'
                         }`}
                       >
-                        {formatPKR(c.storeBalance)}
+                        {c.storeBalance < 0
+                          ? `${formatPKR(Math.abs(c.storeBalance))} Adv.`
+                          : formatPKR(c.storeBalance)}
                       </td>
                       <td
                         className={`px-2 py-3.5 text-right font-body text-body-md tabular-nums whitespace-nowrap ${
                           c.aaratBalance > 0
                             ? 'text-tertiary-40 font-medium'
-                            : 'text-light-on-surface-variant'
+                            : c.aaratBalance < 0
+                              ? 'text-agriculture-green font-medium'
+                              : 'text-light-on-surface-variant'
                         }`}
                       >
-                        {formatPKR(c.aaratBalance)}
+                        {c.aaratBalance < 0
+                          ? `${formatPKR(Math.abs(c.aaratBalance))} Adv.`
+                          : formatPKR(c.aaratBalance)}
                       </td>
                       <td
                         className={`px-2 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
-                          total > 0 ? 'text-light-on-surface font-bold' : 'text-light-on-surface-variant'
+                          total > 0
+                            ? 'text-light-on-surface font-bold'
+                            : total < 0
+                              ? 'text-agriculture-green font-bold'
+                              : 'text-light-on-surface-variant'
                         }`}
                       >
-                        {formatPKR(total)}
+                        {total < 0 ? `${formatPKR(Math.abs(total))} Adv.` : formatPKR(total)}
                       </td>
                       <td className="px-2 py-3.5 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">
                         {c.lastTx}
@@ -497,6 +541,12 @@ export const CustomersKhataPage: React.FC = () => {
                               onClick: () => navigate(`/customers-khata/${c.code}`),
                             },
                             {
+                              icon: 'edit',
+                              label: 'Edit Customer',
+                              onClick: () =>
+                                navigate(`/customers-khata/${c.code}`, { state: { openEdit: true } }),
+                            },
+                            {
                               icon: 'payments',
                               label: 'Receive Payment',
                               onClick: () =>
@@ -506,6 +556,15 @@ export const CustomersKhataPage: React.FC = () => {
                               icon: 'point_of_sale',
                               label: 'View Sales',
                               onClick: () => navigate('/sales'),
+                            },
+                            {
+                              icon: 'delete',
+                              label: 'Delete Customer',
+                              danger: true,
+                              onClick: () => {
+                                setDeleteErr(null);
+                                setDeleteTarget(c);
+                              },
                             },
                           ]}
                         />
@@ -564,12 +623,11 @@ export const CustomersKhataPage: React.FC = () => {
                 htmlFor="new-cust-phone"
                 className="block font-label text-label-lg text-light-on-surface mb-1.5"
               >
-                Phone Number <span className="text-error-30">*</span>
+                Phone Number (Optional)
               </label>
               <input
                 id="new-cust-phone"
                 type="tel"
-                required
                 value={newPhone}
                 onChange={(e) => setNewPhone(e.target.value)}
                 placeholder="0300-0000000"
@@ -695,6 +753,27 @@ export const CustomersKhataPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Customer ${deleteTarget?.code ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code})?
+              Customers with existing Store sales, Aarat sales, or payment records cannot be deleted
+              until those transactions are removed.
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

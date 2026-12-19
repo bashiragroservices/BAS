@@ -43,22 +43,28 @@ export const SaleFormPage: React.FC = () => {
     enabled: Boolean(editId),
   });
 
-  const [selectedCustomerCode, setSelectedCustomerCode] = useState('CUS-001');
+  const [isWalkIn, setIsWalkIn] = useState(false);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [selectedCustomerCode, setSelectedCustomerCode] = useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
-  const [customerQuery, setCustomerQuery] = useState('Muhammad Aslam — 0300-1234567');
+  const [customerQuery, setCustomerQuery] = useState('');
   const [saleDate, setSaleDate] = useState(() => todayIsoDate());
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState<DraftSaleRow[]>([
-    { rowId: 'r1', productCode: 'AGR-SD-101', qty: 5, unit: 'Bag', rate: 7100, discount: 0 },
-    { rowId: 'r2', productCode: 'AGR-FT-201', qty: 10, unit: 'Bag', rate: 4650, discount: 0 },
+    { rowId: 'r1', productCode: '', qty: 1, unit: 'Bag', rate: 0, discount: 0 },
   ]);
   const [overallDiscount, setOverallDiscount] = useState(0);
+  const [shippingFee, setShippingFee] = useState(0);
+  const [applyAdvance, setApplyAdvance] = useState(true);
+  const [advanceInput, setAdvanceInput] = useState<string | null>(null);
   const [receivedNow, setReceivedNow] = useState(0);
   const [payMethod, setPayMethod] = useState<PaymentMethod>('Cash');
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
@@ -71,10 +77,32 @@ export const SaleFormPage: React.FC = () => {
 
   useEffect(() => {
     if (existingSale) {
-      setSelectedCustomerCode(existingSale.customerCode);
-      setCustomerQuery(`${existingSale.customerName} — ${existingSale.customerPhone}`);
+      const walkIn = Boolean(existingSale.isWalkIn || existingSale.customerCode === 'WALK-IN');
+      setIsWalkIn(walkIn);
+      if (walkIn) {
+        setWalkInName(
+          existingSale.customerName === 'Walk-in Customer' ? '' : existingSale.customerName,
+        );
+        setWalkInPhone(existingSale.customerPhone || '');
+        setSelectedCustomerCode('');
+        setCustomerQuery('');
+      } else {
+        setSelectedCustomerCode(existingSale.customerCode);
+        setCustomerQuery(
+          existingSale.customerPhone
+            ? `${existingSale.customerName} — ${existingSale.customerPhone}`
+            : existingSale.customerName,
+        );
+      }
       setSaleDate(existingSale.isoDate || todayIsoDate());
       setNotes(existingSale.notes || '');
+      setShippingFee(existingSale.shippingFee ?? 0);
+      setAdvanceInput(
+        existingSale.advanceApplied !== undefined ? String(existingSale.advanceApplied) : null,
+      );
+      setApplyAdvance(
+        !walkIn && ((existingSale.advanceApplied ?? 0) > 0 || existingSale.status === 'Draft'),
+      );
       setReceivedNow(existingSale.receivedAmount);
       setRows(
         existingSale.items.map((item, idx) => ({
@@ -92,74 +120,106 @@ export const SaleFormPage: React.FC = () => {
   }, [existingSale]);
 
   useEffect(() => {
-    if (!isEdit && customers.length > 0 && !customers.some((c) => c.code === selectedCustomerCode)) {
-      const first = customers[0]!;
+    if (
+      !isEdit &&
+      !isWalkIn &&
+      customers.length > 0 &&
+      !customers.some((c) => c.code === selectedCustomerCode)
+    ) {
+      const first = customers.find((c) => c.status === 'Active') ?? customers[0]!;
       setSelectedCustomerCode(first.code);
-      setCustomerQuery(`${first.name} — ${first.phone}`);
+      setCustomerQuery(first.phone ? `${first.name} — ${first.phone}` : first.name);
     }
-  }, [isEdit, customers, selectedCustomerCode]);
-
-  useEffect(() => {
-    if (!isEdit && products.length > 0) {
-      setRows((prev) =>
-        prev.map((row) => {
-          if (products.some((p) => p.code === row.productCode)) return row;
-          const first = products[0]!;
-          return {
-            ...row,
-            productCode: first.code,
-            unit: first.unit || 'Bag',
-            rate: first.salePrice,
-          };
-        }),
-      );
-    }
-  }, [isEdit, products]);
+  }, [isEdit, isWalkIn, customers, selectedCustomerCode]);
 
   const selectedCustomer = useMemo(
-    () => customers.find((c) => c.code === selectedCustomerCode) ?? customers[0],
-    [customers, selectedCustomerCode],
+    () => (isWalkIn ? undefined : customers.find((c) => c.code === selectedCustomerCode)),
+    [isWalkIn, customers, selectedCustomerCode],
   );
 
   const filteredCustomers = useMemo(() => {
-    const q = customerQuery.toLowerCase();
+    const selectedLabel = selectedCustomer
+      ? selectedCustomer.phone
+        ? `${selectedCustomer.name} — ${selectedCustomer.phone}`
+        : selectedCustomer.name
+      : '';
+    const isExactSelection = Boolean(selectedLabel && customerQuery === selectedLabel);
+    const q = isExactSelection ? '' : customerQuery.trim().toLowerCase();
     return customers.filter(
       (c) =>
         (c.status === 'Active' || c.code === selectedCustomerCode) &&
         (!q ||
           c.name.toLowerCase().includes(q) ||
-          c.phone.includes(q) ||
-          customerQuery.includes(c.name)),
+          (c.phone || '').toLowerCase().includes(q) ||
+          c.code.toLowerCase().includes(q)),
     );
-  }, [customers, customerQuery, selectedCustomerCode]);
+  }, [customers, customerQuery, selectedCustomerCode, selectedCustomer]);
+
+  const isPostedEdit = Boolean(isEdit && existingSale?.status === 'Posted');
+  const isReversed = Boolean(isEdit && existingSale?.status === 'Reversed');
+  const hasLinkedPayments = isPostedEdit && (existingSale?.receivedAmount ?? 0) > 0;
+
+  const existingQtyByCode = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (isPostedEdit && existingSale) {
+      for (const item of existingSale.items) {
+        map[item.productCode] = (map[item.productCode] || 0) + item.qty;
+      }
+    }
+    return map;
+  }, [isPostedEdit, existingSale]);
 
   const enrichedRows = useMemo(() => {
+    const reqByCode: Record<string, number> = {};
+    rows.forEach((r) => {
+      reqByCode[r.productCode] = (reqByCode[r.productCode] || 0) + r.qty;
+    });
     return rows.map((row) => {
       const prod = products.find((p) => p.code === row.productCode);
       const gross = roundPKR(row.qty * row.rate);
       const lineTotal = Math.max(0, gross - roundPKR(row.discount));
-      const exceedsStock = prod ? row.qty > prod.availableQty : false;
+      const effectiveAvail = prod
+        ? prod.availableQty + (existingQtyByCode[prod.code] || 0)
+        : 0;
+      const exceedsStock = prod ? (reqByCode[prod.code] || 0) > effectiveAvail : false;
       return { ...row, prod, gross, lineTotal, exceedsStock };
     });
-  }, [rows, products]);
+  }, [rows, products, existingQtyByCode]);
 
   const subtotal = enrichedRows.reduce((s, r) => s + r.gross, 0);
   const totalDiscounts = enrichedRows.reduce((s, r) => s + roundPKR(r.discount), 0);
-  const grandTotal = Math.max(0, subtotal - totalDiscounts - roundPKR(overallDiscount));
-  const remaining = Math.max(0, grandTotal - receivedNow);
+  const grandTotal =
+    Math.max(0, subtotal - totalDiscounts - roundPKR(overallDiscount)) + roundPKR(shippingFee);
+  const availableAdvance =
+    !isWalkIn && !isPostedEdit && selectedCustomer && selectedCustomer.storeBalance < 0
+      ? roundPKR(Math.abs(selectedCustomer.storeBalance))
+      : 0;
+  const maxAdvanceApplicable = Math.min(availableAdvance, grandTotal);
+  const effectiveAdvanceApplied = isPostedEdit && existingSale
+    ? existingSale.advanceApplied ?? 0
+    : applyAdvance && availableAdvance > 0
+      ? Math.min(
+          maxAdvanceApplicable,
+          Math.max(0, advanceInput !== null ? roundPKR(Number(advanceInput) || 0) : maxAdvanceApplicable),
+        )
+      : 0;
+  const maxCashAllowed = Math.max(0, grandTotal - effectiveAdvanceApplied);
+  const effectiveReceivedNow =
+    isPostedEdit && existingSale
+      ? existingSale.receivedAmount
+      : effectiveAdvanceApplied + roundPKR(receivedNow);
+  const remaining = Math.max(0, grandTotal - effectiveReceivedNow);
   const hasStockViolation = enrichedRows.some((r) => r.exceedsStock);
 
   const addRow = () => {
-    const defaultProd = products[0];
-    if (!defaultProd) return;
     setRows((prev) => [
       ...prev,
       {
         rowId: `r-${Date.now()}`,
-        productCode: defaultProd.code,
+        productCode: '',
         qty: 1,
-        unit: defaultProd.unit || 'Bag',
-        rate: defaultProd.salePrice,
+        unit: 'Bag',
+        rate: 0,
         discount: 0,
       },
     ]);
@@ -205,44 +265,76 @@ export const SaleFormPage: React.FC = () => {
       id: editId,
       date: formatIsoToDisplayDate(saleDate),
       isoDate: saleDate,
-      customerCode: selectedCustomer?.code || 'CUS-001',
-      customerName: selectedCustomer?.name || 'Muhammad Aslam',
-      customerPhone: selectedCustomer?.phone || '0300-1234567',
+      isWalkIn,
+      customerCode: isWalkIn ? 'WALK-IN' : selectedCustomer?.code || '',
+      customerName: isWalkIn
+        ? walkInName.trim() || 'Walk-in Customer'
+        : selectedCustomer?.name || '',
+      customerPhone: isWalkIn ? walkInPhone.trim() : selectedCustomer?.phone || '',
       itemsCount: items.length,
       items,
       subtotal,
       discount: totalDiscounts + roundPKR(overallDiscount),
+      shippingFee: roundPKR(shippingFee),
       totalAmount: grandTotal,
-      receivedAmount: Math.min(grandTotal, roundPKR(receivedNow)),
+      advanceApplied: !isWalkIn && status === 'Posted' ? effectiveAdvanceApplied : 0,
+      receivedAmount:
+        status === 'Posted'
+          ? Math.min(maxCashAllowed, roundPKR(receivedNow))
+          : 0,
       status,
       notes: notes || reference,
     };
   };
 
-  const validateAndOpenConfirm = () => {
+  const validateBeforePost = (): boolean => {
     setFormError(null);
-    if (!selectedCustomer) {
-      setFormError('Please select a customer.');
-      return;
+    if (!isWalkIn && !selectedCustomer) {
+      setFormError('Please select a customer or enable Walk-in Customer.');
+      return false;
+    }
+    if (rows.some((r) => !r.productCode)) {
+      setFormError('Please select a product for every line item.');
+      return false;
     }
     if (enrichedRows.some((r) => r.qty <= 0)) {
       setFormError('All line items must have quantity greater than zero.');
-      return;
+      return false;
     }
-    if (receivedNow > grandTotal) {
-      setFormError('Received amount cannot exceed the Grand Total.');
-      return;
+    if (effectiveReceivedNow > grandTotal) {
+      setFormError(
+        isPostedEdit
+          ? `Sale total (${formatPKR(grandTotal)}) cannot be less than already received amount (${formatPKR(effectiveReceivedNow)}).`
+          : 'Received amount cannot exceed the Grand Total.',
+      );
+      return false;
     }
     if (hasStockViolation) {
       setFormError(
         'Requested quantity exceeds available stock for one or more products. Record a Store Purchase or lower the sale quantity.',
       );
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const validateAndOpenConfirm = () => {
+    if (!validateBeforePost()) return;
     setConfirmModalOpen(true);
   };
 
   const handleSaveDraft = async () => {
+    if (submitting) return;
+    setFormError(null);
+    if (!isWalkIn && !selectedCustomer) {
+      setFormError('Please select a customer or enable Walk-in Customer.');
+      return;
+    }
+    if (rows.some((r) => !r.productCode)) {
+      setFormError('Please select a product for every line item.');
+      return;
+    }
+    setSubmitting(true);
     try {
       await salesService.save(buildPayload('Draft'));
       await queryClient.invalidateQueries();
@@ -250,20 +342,42 @@ export const SaleFormPage: React.FC = () => {
       navigate('/sales');
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to save sale draft');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleConfirmPost = async () => {
+  const submitPostedSale = async (andPrint: boolean) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
-      await salesService.save(buildPayload('Posted'));
+      const saved = await salesService.save(buildPayload('Posted'));
       await queryClient.invalidateQueries();
       setConfirmModalOpen(false);
-      showToast('Sale posted! Inventory and Customer Khata updated.', 'success');
-      navigate('/sales');
+      showToast(
+        isPostedEdit
+          ? 'Sale updated! Inventory and Customer Khata reconciled.'
+          : 'Sale posted! Inventory and Customer Khata updated.',
+        'success',
+      );
+      if (andPrint) {
+        navigate(`/sales/${saved.id}`, { state: { openPrint: true } });
+      } else {
+        navigate('/sales');
+      }
     } catch (err) {
       setConfirmModalOpen(false);
       setFormError(err instanceof Error ? err.message : 'Unable to post sale');
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const handleConfirmPost = () => submitPostedSale(false);
+
+  const handleSavePostAndPrint = async () => {
+    if (!validateBeforePost()) return;
+    await submitPostedSale(true);
   };
 
   const handleAddCustomerSubmit = async (e: React.FormEvent) => {
@@ -292,8 +406,11 @@ export const SaleFormPage: React.FC = () => {
         ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: ['customers'] });
+      setIsWalkIn(false);
       setSelectedCustomerCode(created.code);
-      setCustomerQuery(`${created.name} — ${created.phone}`);
+      setCustomerQuery(created.phone ? `${created.name} — ${created.phone}` : created.name);
+      setApplyAdvance(true);
+      setAdvanceInput(null);
       setNewCustomerOpen(false);
       setNewCustName('');
       setNewCustPhone('');
@@ -307,7 +424,7 @@ export const SaleFormPage: React.FC = () => {
   };
 
   const payStatus =
-    receivedNow === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
+    effectiveReceivedNow === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
 
   return (
     <>
@@ -339,23 +456,49 @@ export const SaleFormPage: React.FC = () => {
           >
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            onClick={validateAndOpenConfirm}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>Save &amp; Post Sale</span>
-          </button>
+          {!isPostedEdit && !isReversed && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSaveDraft}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              Save as Draft
+            </button>
+          )}
+          {!isReversed && (
+            <>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={validateAndOpenConfirm}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-surface border border-light-primary text-light-primary hover:bg-primary-99 font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>{isPostedEdit ? 'Save & Update Sale' : 'Save & Post Sale'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSavePostAndPrint}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[18px]">print</span>
+                <span>{isPostedEdit ? 'Save, Update & Print' : 'Save, Post & Print'}</span>
+              </button>
+            </>
+          )}
         </div>
       </section>
+
+      {isReversed && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          This sale invoice is Reversed and cannot be edited.
+        </div>
+      )}
 
       {formError && (
         <div
@@ -376,80 +519,180 @@ export const SaleFormPage: React.FC = () => {
           <h2 className="font-headline text-headline-md text-light-on-surface">
             Customer Information
           </h2>
-          <button
-            type="button"
-            onClick={() => setNewCustomerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px]">person_add</span>
-            <span>Add New Customer</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isWalkIn}
+              disabled={hasLinkedPayments || isReversed}
+              onClick={() => {
+                const next = !isWalkIn;
+                setIsWalkIn(next);
+                setFormError(null);
+                setCustomerDropdownOpen(false);
+                if (next) {
+                  setApplyAdvance(false);
+                  setAdvanceInput(null);
+                } else if (!selectedCustomerCode) {
+                  const first = customers.find((c) => c.status === 'Active') ?? customers[0];
+                  if (first) {
+                    setSelectedCustomerCode(first.code);
+                    setCustomerQuery(first.phone ? `${first.name} — ${first.phone}` : first.name);
+                    setApplyAdvance(first.storeBalance < 0);
+                  }
+                }
+              }}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded border font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                isWalkIn
+                  ? 'bg-primary-95 border-light-primary text-light-primary'
+                  : 'bg-light-surface border-light-outline text-light-on-surface hover:bg-light-surface-variant'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {isWalkIn ? 'toggle_on' : 'toggle_off'}
+              </span>
+              <span>Walk-in Customer</span>
+            </button>
+            {!isWalkIn && (
+              <button
+                type="button"
+                onClick={() => setNewCustomerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">person_add</span>
+                <span>Add New Customer</span>
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="lg:col-span-2 relative">
-            <label
-              htmlFor="customer-search-input"
-              className="block font-label text-label-lg text-light-on-surface mb-1.5"
-            >
-              Customer <span className="text-error-30">*</span>
-            </label>
-            <div className="relative">
-              <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                search
-              </span>
-              <input
-                id="customer-search-input"
-                type="text"
-                autoComplete="off"
-                value={customerQuery}
-                onFocus={() => setCustomerDropdownOpen(true)}
-                onChange={(e) => {
-                  setCustomerQuery(e.target.value);
-                  setCustomerDropdownOpen(true);
-                }}
-                placeholder="Search customer by name or phone..."
-                className="w-full pl-9 pr-9 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
-              />
-              <button
-                type="button"
-                onClick={() => setCustomerDropdownOpen((v) => !v)}
-                aria-label="Toggle customer list"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">expand_more</span>
-              </button>
-            </div>
-            {customerDropdownOpen && (
-              <div
-                role="listbox"
-                className="absolute z-30 left-0 right-0 mt-1 bg-light-surface border border-light-outline rounded-md shadow-sm max-h-60 overflow-y-auto divide-y divide-light-outline"
-              >
-                {filteredCustomers.map((c) => (
-                  <button
-                    key={c.code}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCustomerCode(c.code);
-                      setCustomerQuery(`${c.name} — ${c.phone}`);
-                      setCustomerDropdownOpen(false);
-                    }}
-                    className="w-full px-3.5 py-2.5 text-left hover:bg-light-surface-variant flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <div>
-                      <p className="font-label text-label-md text-light-on-surface">{c.name}</p>
-                      <p className="font-body text-body-sm text-light-on-surface-variant">
-                        {c.phone} • {c.address}
-                      </p>
-                    </div>
-                    <span className="font-label text-label-sm text-tertiary-40 tabular-nums">
-                      {formatPKR(c.storeBalance + c.aaratBalance)}
-                    </span>
-                  </button>
-                ))}
+          {isWalkIn ? (
+            <>
+              <div>
+                <label
+                  htmlFor="walkin-name-input"
+                  className="block font-label text-label-lg text-light-on-surface mb-1.5"
+                >
+                  Walk-in Name (Optional)
+                </label>
+                <input
+                  id="walkin-name-input"
+                  type="text"
+                  disabled={isReversed}
+                  value={walkInName}
+                  onChange={(e) => setWalkInName(e.target.value)}
+                  placeholder="Walk-in Customer"
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60"
+                />
               </div>
-            )}
-          </div>
+              <div>
+                <label
+                  htmlFor="walkin-phone-input"
+                  className="block font-label text-label-lg text-light-on-surface mb-1.5"
+                >
+                  Phone Number (Optional)
+                </label>
+                <input
+                  id="walkin-phone-input"
+                  type="tel"
+                  disabled={isReversed}
+                  value={walkInPhone}
+                  onChange={(e) => setWalkInPhone(e.target.value)}
+                  placeholder="e.g. 0300-1234567"
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60"
+                />
+              </div>
+            </>
+          ) : (
+            <div className="lg:col-span-2 relative">
+              <label
+                htmlFor="customer-search-input"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Customer <span className="text-error-30">*</span>
+              </label>
+              <div className="relative">
+                <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                  search
+                </span>
+                <input
+                  id="customer-search-input"
+                  type="text"
+                  autoComplete="off"
+                  value={customerQuery}
+                  disabled={hasLinkedPayments || isReversed}
+                  onFocus={() => {
+                    if (!hasLinkedPayments && !isReversed) setCustomerDropdownOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setCustomerQuery(e.target.value);
+                    setCustomerDropdownOpen(true);
+                  }}
+                  placeholder="Search customer by name or phone..."
+                  className="w-full pl-9 pr-9 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+                {!hasLinkedPayments && !isReversed && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomerDropdownOpen((v) => !v)}
+                    aria-label="Toggle customer list"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">expand_more</span>
+                  </button>
+                )}
+              </div>
+              {hasLinkedPayments && (
+                <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                  Customer cannot be changed after payments are recorded.
+                </p>
+              )}
+              {customerDropdownOpen && (
+                <div
+                  role="listbox"
+                  className="absolute z-30 left-0 right-0 mt-1 bg-light-surface border border-light-outline rounded-md shadow-sm max-h-60 overflow-y-auto divide-y divide-light-outline"
+                >
+                  {filteredCustomers.length === 0 ? (
+                    <div className="px-3.5 py-3 font-body text-body-sm text-light-on-surface-variant">
+                      No customers found. Enable Walk-in Customer or add a new customer.
+                    </div>
+                  ) : (
+                    filteredCustomers.map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomerCode(c.code);
+                          setCustomerQuery(c.phone ? `${c.name} — ${c.phone}` : c.name);
+                          setApplyAdvance(c.storeBalance < 0);
+                          setAdvanceInput(null);
+                          setCustomerDropdownOpen(false);
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-light-surface-variant flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div>
+                          <p className="font-label text-label-md text-light-on-surface">{c.name}</p>
+                          <p className="font-body text-body-sm text-light-on-surface-variant">
+                            {[c.phone, c.address].filter(Boolean).join(' • ') || '—'}
+                          </p>
+                        </div>
+                        <span
+                          className={`font-label text-label-sm tabular-nums ${
+                            c.storeBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+                          }`}
+                        >
+                          {c.storeBalance < 0
+                            ? `${formatPKR(Math.abs(c.storeBalance))} Adv.`
+                            : formatPKR(c.storeBalance + c.aaratBalance)}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label
@@ -501,7 +744,15 @@ export const SaleFormPage: React.FC = () => {
           </div>
         </div>
 
-        {selectedCustomer && (
+        {isWalkIn ? (
+          <div className="px-4 py-3 rounded bg-primary-95/50 border border-light-outline flex items-center gap-2 text-light-on-surface-variant font-body text-body-sm">
+            <span className="material-symbols-outlined text-[18px] text-light-primary">person_outline</span>
+            <span>
+              Walk-in counter sale ({walkInName.trim() || 'Walk-in Customer'}
+              {walkInPhone.trim() ? ` — ${walkInPhone.trim()}` : ''}) — no Khata ledger account will be created.
+            </span>
+          </div>
+        ) : selectedCustomer ? (
           <div className="p-4 rounded bg-light-surface-variant border border-light-outline grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
             <div className="flex flex-col gap-0.5">
               <span className="font-label text-label-sm text-light-on-surface-variant">
@@ -516,7 +767,7 @@ export const SaleFormPage: React.FC = () => {
                 Phone Number
               </span>
               <span className="font-body text-body-md text-light-on-surface tabular-nums">
-                {selectedCustomer.phone}
+                {selectedCustomer.phone || '—'}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
@@ -524,7 +775,7 @@ export const SaleFormPage: React.FC = () => {
                 Address
               </span>
               <span className="font-body text-body-sm text-light-on-surface">
-                {selectedCustomer.address}
+                {selectedCustomer.address || '—'}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
@@ -545,7 +796,7 @@ export const SaleFormPage: React.FC = () => {
               </Link>
             </div>
           </div>
-        )}
+        ) : null}
       </section>
 
       {/* Sale Items */}
@@ -611,6 +862,9 @@ export const SaleFormPage: React.FC = () => {
                       onChange={(e) => updateRow(row.rowId, { productCode: e.target.value })}
                       className="w-full px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
                     >
+                      <option value="" disabled>
+                        -- Select Product --
+                      </option>
                       {products
                         .filter((p) => p.status === 'Active' || p.code === row.productCode)
                         .map((p) => (
@@ -783,6 +1037,44 @@ export const SaleFormPage: React.FC = () => {
             </span>
           </header>
 
+          {availableAdvance > 0 && !isPostedEdit && !isReversed && (
+            <div className="p-4 rounded bg-secondary-95/60 border border-agriculture-green/35 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex flex-col gap-0.5">
+                <label className="inline-flex items-center gap-2 font-label text-label-lg text-light-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyAdvance}
+                    onChange={(e) => setApplyAdvance(e.target.checked)}
+                    className="w-4 h-4 accent-light-primary rounded"
+                  />
+                  <span>Deduct from Customer Store Advance Credit</span>
+                </label>
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  Available advance balance: <strong className="text-agriculture-green">{formatPKR(availableAdvance)}</strong>
+                </span>
+              </div>
+              {applyAdvance && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <label
+                    htmlFor="advance-apply-amt"
+                    className="font-label text-label-md text-light-on-surface-variant"
+                  >
+                    Deduct (PKR):
+                  </label>
+                  <input
+                    id="advance-apply-amt"
+                    type="number"
+                    min={0}
+                    max={maxAdvanceApplicable}
+                    value={effectiveAdvanceApplied}
+                    onChange={(e) => setAdvanceInput(e.target.value)}
+                    className="w-32 px-2.5 py-1.5 rounded bg-light-surface border border-light-outline text-right font-body text-body-md tabular-nums"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -790,28 +1082,37 @@ export const SaleFormPage: React.FC = () => {
                   htmlFor="received-now"
                   className="block font-label text-label-lg text-light-on-surface"
                 >
-                  Received Now (PKR)
+                  {isPostedEdit ? 'Total Settled (PKR)' : 'Cash / Bank Paid Now (PKR)'}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setReceivedNow(grandTotal)}
-                  className="font-label text-label-md text-light-primary hover:underline cursor-pointer"
-                >
-                  Full Amount
-                </button>
+                {!isPostedEdit && !isReversed && (
+                  <button
+                    type="button"
+                    onClick={() => setReceivedNow(maxCashAllowed)}
+                    className="font-label text-label-md text-light-primary hover:underline cursor-pointer"
+                  >
+                    {effectiveAdvanceApplied > 0 ? 'Remaining Cash' : 'Full Amount'}
+                  </button>
+                )}
               </div>
               <input
                 id="received-now"
                 type="number"
                 min={0}
-                value={receivedNow}
+                value={isPostedEdit && existingSale ? existingSale.receivedAmount : receivedNow}
+                disabled={isPostedEdit || isReversed}
                 onChange={(e) => setReceivedNow(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
               />
-              {receivedNow > grandTotal && (
-                <p className="mt-1 font-body text-body-sm text-error-30">
-                  Received amount cannot exceed the Grand Total.
+              {isPostedEdit ? (
+                <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                  Edit or delete existing payments from Sale Details or Customer Khata.
                 </p>
+              ) : (
+                effectiveReceivedNow > grandTotal && (
+                  <p className="mt-1 font-body text-body-sm text-error-30">
+                    Advance + cash received cannot exceed the Grand Total.
+                  </p>
+                )
               )}
             </div>
 
@@ -882,10 +1183,10 @@ export const SaleFormPage: React.FC = () => {
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="font-label text-label-sm text-light-on-surface-variant">
-                Received Now
+                {effectiveAdvanceApplied > 0 ? 'Settled (Adv. + Cash)' : 'Received Now'}
               </span>
               <span className="font-headline text-headline-sm text-light-on-secondary-container tabular-nums">
-                {formatPKR(receivedNow)}
+                {formatPKR(effectiveReceivedNow)}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
@@ -939,6 +1240,24 @@ export const SaleFormPage: React.FC = () => {
               />
             </div>
 
+            <div className="flex items-center justify-between gap-4">
+              <label
+                htmlFor="shipping-fee"
+                className="font-body text-body-sm text-light-on-surface-variant"
+              >
+                Shipping Fee (PKR)
+              </label>
+              <input
+                id="shipping-fee"
+                type="number"
+                min={0}
+                disabled={isReversed}
+                value={shippingFee}
+                onChange={(e) => setShippingFee(Math.max(0, Number(e.target.value)))}
+                className="w-32 px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-right text-light-on-surface font-body text-body-sm tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60"
+              />
+            </div>
+
             <div className="pt-3 border-t border-light-outline flex flex-col gap-1">
               <dt className="font-label text-label-md text-light-on-surface-variant">Grand Total</dt>
               <dd className="font-metric text-metric-lg text-light-primary tabular-nums">
@@ -972,7 +1291,9 @@ export const SaleFormPage: React.FC = () => {
         <div className="flex items-center gap-2 text-light-on-surface-variant">
           <span className="material-symbols-outlined text-[18px] text-light-primary">info</span>
           <span className="font-body text-body-sm">
-            Posting this sale will reduce product stock and update the customer&apos;s khata.
+            {isWalkIn
+              ? 'Posting this sale will reduce product stock and record any payment received.'
+              : "Posting this sale will reduce product stock and update the customer's khata."}
           </span>
         </div>
 
@@ -983,21 +1304,38 @@ export const SaleFormPage: React.FC = () => {
           >
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            onClick={validateAndOpenConfirm}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>Save &amp; Post Sale</span>
-          </button>
+          {!isPostedEdit && !isReversed && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSaveDraft}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              Save as Draft
+            </button>
+          )}
+          {!isReversed && (
+            <>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={validateAndOpenConfirm}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-surface border border-light-primary text-light-primary hover:bg-primary-99 font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                <span>{isPostedEdit ? 'Save & Update Sale' : 'Save & Post Sale'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSavePostAndPrint}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[18px]">print</span>
+                <span>{isPostedEdit ? 'Save, Update & Print' : 'Save, Post & Print'}</span>
+              </button>
+            </>
+          )}
         </div>
       </footer>
 
@@ -1030,11 +1368,10 @@ export const SaleFormPage: React.FC = () => {
             </div>
             <div>
               <label className="block font-label text-label-lg text-light-on-surface mb-1">
-                Phone Number <span className="text-error-30">*</span>
+                Phone Number (Optional)
               </label>
               <input
                 type="tel"
-                required
                 value={newCustPhone}
                 onChange={(e) => setNewCustPhone(e.target.value)}
                 placeholder="0300-1234567"
@@ -1117,21 +1454,46 @@ export const SaleFormPage: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={submitting}
               onClick={handleConfirmPost}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-surface border border-light-primary text-light-primary hover:bg-primary-99 font-label text-label-lg cursor-pointer disabled:opacity-60"
             >
               <span className="material-symbols-outlined text-[18px]">check_circle</span>
               <span>Confirm &amp; Post</span>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitPostedSale(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[18px]">print</span>
+              <span>Post &amp; Print</span>
             </button>
           </>
         }
       >
         <div className="flex flex-col gap-4">
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Posting <span className="font-label text-label-lg text-light-on-surface">{editId || 'INV-0086'}</span>{' '}
-            will reduce sold product stock, update{' '}
-            <span className="font-label text-label-lg text-light-on-surface">{selectedCustomer?.name}</span>
-            &apos;s khata, and record any payment received.
+            Posting <span className="font-label text-label-lg text-light-on-surface">{editId || 'New Sale'}</span>{' '}
+            will reduce sold product stock
+            {!isWalkIn && selectedCustomer ? (
+              <>
+                , update{' '}
+                <span className="font-label text-label-lg text-light-on-surface">
+                  {selectedCustomer.name}
+                </span>
+                &apos;s khata,
+              </>
+            ) : (
+              <>
+                {' '}for{' '}
+                <span className="font-label text-label-lg text-light-on-surface">
+                  {walkInName.trim() || 'Walk-in Customer'}
+                </span>
+              </>
+            )}{' '}
+            and record any payment received.
           </p>
           <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-2">
             <div className="flex items-center justify-between">
@@ -1144,10 +1506,10 @@ export const SaleFormPage: React.FC = () => {
             </div>
             <div className="flex items-center justify-between">
               <span className="font-label text-label-md text-light-on-surface-variant">
-                Received Now
+                {effectiveAdvanceApplied > 0 ? 'Settled (Adv. + Cash)' : 'Received Now'}
               </span>
               <span className="font-headline text-headline-sm text-light-on-secondary-container tabular-nums">
-                {formatPKR(receivedNow)}
+                {formatPKR(effectiveReceivedNow)}
               </span>
             </div>
             <div className="flex items-center justify-between">

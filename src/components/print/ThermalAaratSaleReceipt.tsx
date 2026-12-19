@@ -14,7 +14,9 @@ export const ThermalAaratSaleReceipt: React.FC<ThermalAaratSaleReceiptProps> = (
   customer,
   recordedBy = 'Hamid Mahmood',
 }) => {
-  const grossValue = Math.round(sale.qty * sale.ratePerUnit);
+  const shippingFee = sale.shippingFee ?? 0;
+  const advanceApplied = sale.advanceApplied ?? 0;
+  const grossValue = Math.max(0, sale.totalAmount + sale.discount - shippingFee);
   const netKg = Math.round(sale.qtyInMann * 40);
   const remaining = Math.max(0, sale.totalAmount - sale.receivedAmount);
 
@@ -29,7 +31,9 @@ export const ThermalAaratSaleReceipt: React.FC<ThermalAaratSaleReceiptProps> = (
 
   const closingKhata = customer?.aaratBalance ?? remaining;
   const previousKhata =
-    sale.status === 'Posted' ? Math.max(0, closingKhata - remaining) : closingKhata;
+    sale.status === 'Posted' ? closingKhata - remaining - advanceApplied : closingKhata;
+  const formatKhataVal = (val: number) =>
+    val < 0 ? `PKR ${formatNumber(Math.abs(val))} Adv.` : `PKR ${formatNumber(val)}`;
 
   return (
     <article
@@ -103,12 +107,11 @@ export const ThermalAaratSaleReceipt: React.FC<ThermalAaratSaleReceiptProps> = (
         <span className="font-headline text-headline-sm text-light-on-surface">
           {sale.customerName}{' '}
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            ({sale.customerCode})
+            ({sale.isWalkIn || sale.customerCode === 'WALK-IN' ? 'Walk-in' : sale.customerCode})
           </span>
         </span>
         <span className="font-body text-light-on-surface-variant tabular-nums">
-          {sale.customerPhone}
-          {customer?.address ? ` · ${customer.address}` : ''}
+          {[sale.customerPhone, customer?.address].filter(Boolean).join(' · ') || '—'}
         </span>
       </section>
 
@@ -160,6 +163,14 @@ export const ThermalAaratSaleReceipt: React.FC<ThermalAaratSaleReceiptProps> = (
             - PKR {formatNumber(sale.discount)}
           </span>
         </div>
+        {shippingFee > 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-light-on-surface-variant">Shipping Fee</span>
+            <span className="tabular-nums text-light-on-surface">
+              + PKR {formatNumber(shippingFee)}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-light-outline">
           <span className="font-headline text-headline-sm text-light-on-surface">
             Grand Total Receivable
@@ -185,8 +196,16 @@ export const ThermalAaratSaleReceipt: React.FC<ThermalAaratSaleReceiptProps> = (
             </span>
           </div>
         ))}
+        {advanceApplied > 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-light-on-surface-variant">Advance Credit Deducted</span>
+            <span className="tabular-nums text-light-on-surface">
+              PKR {formatNumber(advanceApplied)}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between font-label text-label-lg text-light-on-surface pt-0.5">
-          <span>Total Received</span>
+          <span>Total Received / Settled</span>
           <span className="tabular-nums">PKR {formatNumber(sale.receivedAmount)}</span>
         </div>
         <div className="flex items-center justify-between font-headline text-headline-sm text-light-on-surface pt-0.5">
@@ -194,16 +213,18 @@ export const ThermalAaratSaleReceipt: React.FC<ThermalAaratSaleReceiptProps> = (
           <span className="tabular-nums">PKR {formatNumber(remaining)}</span>
         </div>
 
-        <div className="mt-2 pt-2 border-t border-dashed border-light-outline-strong flex flex-col gap-0.5 bg-light-surface-variant p-2.5 rounded-sm">
-          <div className="flex items-center justify-between text-label-md text-light-on-surface-variant">
-            <span>Previous Aarat Khata</span>
-            <span className="tabular-nums">PKR {formatNumber(previousKhata)}</span>
+        {!(sale.isWalkIn || sale.customerCode === 'WALK-IN') && customer && (
+          <div className="mt-2 pt-2 border-t border-dashed border-light-outline-strong flex flex-col gap-0.5 bg-light-surface-variant p-2.5 rounded-sm">
+            <div className="flex items-center justify-between text-label-md text-light-on-surface-variant">
+              <span>Previous Aarat Khata</span>
+              <span className="tabular-nums">{formatKhataVal(previousKhata)}</span>
+            </div>
+            <div className="flex items-center justify-between font-headline text-label-lg text-light-on-surface">
+              <span>{closingKhata < 0 ? 'Closing Advance Balance' : 'Closing Aarat Receivable'}</span>
+              <span className="tabular-nums">{formatKhataVal(closingKhata)}</span>
+            </div>
           </div>
-          <div className="flex items-center justify-between font-headline text-label-lg text-light-on-surface">
-            <span>Closing Aarat Receivable</span>
-            <span className="tabular-nums">PKR {formatNumber(closingKhata)}</span>
-          </div>
-        </div>
+        )}
       </section>
 
       {/* Barcode & Footer */}

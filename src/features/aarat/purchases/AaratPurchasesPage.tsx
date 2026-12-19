@@ -1,14 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatNumber, formatPKR } from '@/lib/formatters';
 import { AaratPurchase } from '@/types/domain';
+import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 
 export const AaratPurchasesPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
 
   const [search, setSearch] = useState('');
   const [commodityFilter, setCommodityFilter] = useState('all');
@@ -18,6 +22,25 @@ export const AaratPurchasesPage: React.FC = () => {
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<AaratPurchase | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await aaratService.deletePurchase(deleteTarget.id);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted Aarat purchase ${deleteTarget.id}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Failed to delete Aarat purchase');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: purchases = [] } = useQuery({
     queryKey: ['aarat-purchases'],
@@ -533,11 +556,15 @@ export const AaratPurchasesPage: React.FC = () => {
                               label: 'View Purchase Details',
                               onClick: () => navigate(`/aarat/purchases/${p.id}`),
                             },
-                            {
-                              icon: 'edit',
-                              label: 'Edit Purchase',
-                              onClick: () => navigate(`/aarat/purchases/${p.id}/edit`),
-                            },
+                            ...(p.status !== 'Reversed'
+                              ? [
+                                  {
+                                    icon: 'edit',
+                                    label: 'Edit Purchase',
+                                    onClick: () => navigate(`/aarat/purchases/${p.id}/edit`),
+                                  },
+                                ]
+                              : []),
                             ...(t.rem > 0 && p.status !== 'Reversed'
                               ? [
                                   {
@@ -554,6 +581,15 @@ export const AaratPurchasesPage: React.FC = () => {
                               icon: 'agriculture',
                               label: 'View Farmer Khata',
                               onClick: () => navigate(`/aarat/farmers/${p.farmerCode}`),
+                            },
+                            {
+                              icon: 'delete',
+                              label: 'Delete Purchase',
+                              danger: true,
+                              onClick: () => {
+                                setDeleteErr(null);
+                                setDeleteTarget(p);
+                              },
                             },
                           ]}
                         />
@@ -578,6 +614,28 @@ export const AaratPurchasesPage: React.FC = () => {
           itemLabel="Aarat purchases"
         />
       </section>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Aarat Purchase ${deleteTarget?.id ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete Aarat purchase <strong>{deleteTarget.id}</strong> ({deleteTarget.farmerName})?
+              {deleteTarget.status === 'Posted'
+                ? ' Commodity stock, weighted average cost, farmer Khata balance, and linked payments will be rolled back.'
+                : ' This record will be permanently removed.'}
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

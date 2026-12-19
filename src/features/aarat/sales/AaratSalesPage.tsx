@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatNumber, formatPKR } from '@/lib/formatters';
 import { AaratSale } from '@/types/domain';
+import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { AaratSaleDetailsDrawer } from './AaratSaleDetailsDrawer';
@@ -12,6 +14,8 @@ export const AaratSalesPage: React.FC = () => {
   const { id: drawerId } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
   const openPayOnMount = Boolean((location.state as { openPay?: boolean } | null)?.openPay);
   const openPrintOnMount = Boolean((location.state as { openPrint?: boolean } | null)?.openPrint);
 
@@ -23,6 +27,25 @@ export const AaratSalesPage: React.FC = () => {
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<AaratSale | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await aaratService.deleteSale(deleteTarget.id);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted Aarat sale ${deleteTarget.id}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Failed to delete Aarat sale');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: sales = [] } = useQuery({
     queryKey: ['aarat-sales'],
@@ -432,12 +455,23 @@ export const AaratSalesPage: React.FC = () => {
                         className="px-4 py-3.5 whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <Link
-                          to={`/customers-khata/${s.customerCode}`}
-                          className="font-label text-label-lg text-light-on-surface hover:text-light-primary hover:underline"
-                        >
-                          {s.customerName}
-                        </Link>
+                        {s.isWalkIn || s.customerCode === 'WALK-IN' ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-label text-label-lg text-light-on-surface">
+                              {s.customerName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-light-surface-variant border border-light-outline font-label text-[10px] text-light-on-surface-variant">
+                              Walk-in
+                            </span>
+                          </div>
+                        ) : (
+                          <Link
+                            to={`/customers-khata/${s.customerCode}`}
+                            className="font-label text-label-lg text-light-on-surface hover:text-light-primary hover:underline"
+                          >
+                            {s.customerName}
+                          </Link>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 font-body text-body-md text-light-on-surface whitespace-nowrap">
                         {s.commodityName}
@@ -507,11 +541,15 @@ export const AaratSalesPage: React.FC = () => {
                               onClick: () =>
                                 navigate(`/aarat/sales/${s.id}`, { state: { openPrint: true } }),
                             },
-                            {
-                              icon: 'edit',
-                              label: 'Edit Aarat Sale',
-                              onClick: () => navigate(`/aarat/sales/${s.id}/edit`),
-                            },
+                            ...(s.status !== 'Reversed'
+                              ? [
+                                  {
+                                    icon: 'edit',
+                                    label: 'Edit Aarat Sale',
+                                    onClick: () => navigate(`/aarat/sales/${s.id}/edit`),
+                                  },
+                                ]
+                              : []),
                             ...(rem > 0 && s.status !== 'Reversed'
                               ? [
                                   {
@@ -524,10 +562,23 @@ export const AaratSalesPage: React.FC = () => {
                                   },
                                 ]
                               : []),
+                            ...(s.isWalkIn || s.customerCode === 'WALK-IN'
+                              ? []
+                              : [
+                                  {
+                                    icon: 'groups',
+                                    label: 'View Customer Khata',
+                                    onClick: () => navigate(`/customers-khata/${s.customerCode}`),
+                                  },
+                                ]),
                             {
-                              icon: 'groups',
-                              label: 'View Customer Khata',
-                              onClick: () => navigate(`/customers-khata/${s.customerCode}`),
+                              icon: 'delete',
+                              label: 'Delete Aarat Sale',
+                              danger: true,
+                              onClick: () => {
+                                setDeleteErr(null);
+                                setDeleteTarget(s);
+                              },
                             },
                           ]}
                         />
@@ -558,6 +609,28 @@ export const AaratSalesPage: React.FC = () => {
         openPayInitially={openPayOnMount}
         openPrintInitially={openPrintOnMount}
         onClose={() => navigate('/aarat/sales')}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Aarat Sale ${deleteTarget?.id ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete Aarat sale <strong>{deleteTarget.id}</strong> ({deleteTarget.customerName})?
+              {deleteTarget.status === 'Posted'
+                ? ' Dispatched commodity stock, customer Khata balance, and linked payments will be rolled back.'
+                : ' This record will be permanently removed.'}
+            </>
+          ) : null
+        }
       />
     </>
   );

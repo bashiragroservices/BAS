@@ -87,7 +87,7 @@ export const A4CustomerKhataStatement: React.FC<A4CustomerKhataStatementProps> =
               {customer.name}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-              {customer.phone}
+              {customer.phone || 'No phone on file'}
             </span>
           </div>
           <div className="flex flex-col gap-0.5 text-right">
@@ -109,16 +109,28 @@ export const A4CustomerKhataStatement: React.FC<A4CustomerKhataStatementProps> =
             <span className="font-label text-label-sm text-light-on-surface-variant">
               Agriculture Store
             </span>
-            <span className="font-metric text-metric-md text-light-on-surface tabular-nums">
-              PKR {formatNumber(customer.storeBalance)}
+            <span
+              className={`font-metric text-metric-md tabular-nums ${
+                customer.storeBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+              }`}
+            >
+              {customer.storeBalance < 0
+                ? `PKR ${formatNumber(Math.abs(customer.storeBalance))} Adv.`
+                : `PKR ${formatNumber(customer.storeBalance)}`}
             </span>
           </div>
           <div className="rounded border border-light-outline p-3.5 flex flex-col gap-1">
             <span className="font-label text-label-sm text-light-on-surface-variant">
               Aarat Trading
             </span>
-            <span className="font-metric text-metric-md text-light-on-surface tabular-nums">
-              PKR {formatNumber(customer.aaratBalance)}
+            <span
+              className={`font-metric text-metric-md tabular-nums ${
+                customer.aaratBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+              }`}
+            >
+              {customer.aaratBalance < 0
+                ? `PKR ${formatNumber(Math.abs(customer.aaratBalance))} Adv.`
+                : `PKR ${formatNumber(customer.aaratBalance)}`}
             </span>
           </div>
           <div className="rounded border border-light-outline p-3.5 flex flex-col gap-1">
@@ -131,10 +143,12 @@ export const A4CustomerKhataStatement: React.FC<A4CustomerKhataStatementProps> =
           </div>
           <div className="rounded border border-primary-teal/60 bg-primary-95/35 p-3.5 flex flex-col gap-1">
             <span className="font-label text-label-sm text-light-on-surface">
-              Closing Receivable
+              {closingReceivable < 0 ? 'Closing Advance Credit' : 'Closing Receivable'}
             </span>
             <span className="font-metric text-metric-md text-primary-teal tabular-nums">
-              PKR {formatNumber(closingReceivable)}
+              {closingReceivable < 0
+                ? `PKR ${formatNumber(Math.abs(closingReceivable))} Adv.`
+                : `PKR ${formatNumber(closingReceivable)}`}
             </span>
           </div>
         </section>
@@ -207,7 +221,9 @@ export const A4CustomerKhataStatement: React.FC<A4CustomerKhataStatementProps> =
                         {entry.credit > 0 ? `PKR ${formatNumber(entry.credit)}` : '—'}
                       </td>
                       <td className="pl-2 pr-3 py-3 text-right font-headline text-label-md text-light-on-surface tabular-nums whitespace-nowrap">
-                        PKR {formatNumber(entry.runningBalance)}
+                        {entry.runningBalance < 0
+                          ? `PKR ${formatNumber(Math.abs(entry.runningBalance))} Adv.`
+                          : `PKR ${formatNumber(entry.runningBalance)}`}
                       </td>
                     </tr>
                   );
@@ -226,7 +242,9 @@ export const A4CustomerKhataStatement: React.FC<A4CustomerKhataStatementProps> =
                   PKR {formatNumber(totalCredit)}
                 </td>
                 <td className="pl-2 pr-3 py-3 text-right font-headline text-label-lg text-light-on-surface tabular-nums whitespace-nowrap">
-                  PKR {formatNumber(closingReceivable)}
+                  {closingReceivable < 0
+                    ? `PKR ${formatNumber(Math.abs(closingReceivable))} Adv.`
+                    : `PKR ${formatNumber(closingReceivable)}`}
                 </td>
               </tr>
             </tfoot>

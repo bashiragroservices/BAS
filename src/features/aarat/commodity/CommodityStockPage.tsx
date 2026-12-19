@@ -7,6 +7,7 @@ import { stockAdjustmentSchema } from '@/lib/validators';
 import { useToast } from '@/contexts/ToastContext';
 import { Commodity } from '@/types/domain';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 
@@ -20,6 +21,25 @@ export const CommodityStockPage: React.FC = () => {
   const [adjQty, setAdjQty] = useState('5');
   const [adjReason, setAdjReason] = useState('Moisture Shrinkage / Dryage');
   const [adjErr, setAdjErr] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Commodity | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await aaratService.deleteCommodity(deleteTarget.code);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted commodity ${deleteTarget.name}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Unable to delete commodity');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
@@ -476,6 +496,15 @@ export const CommodityStockPage: React.FC = () => {
                               label: 'Edit Commodity',
                               onClick: () => navigate(`/aarat/commodities/${c.code}/edit`),
                             },
+                            {
+                              icon: 'delete',
+                              label: 'Delete Commodity',
+                              danger: true,
+                              onClick: () => {
+                                setDeleteErr(null);
+                                setDeleteTarget(c);
+                              },
+                            },
                           ]}
                         />
                       </td>
@@ -602,6 +631,27 @@ export const CommodityStockPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Commodity ${deleteTarget?.code ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code})?
+              Commodities referenced by Aarat purchases or sales cannot be deleted until those
+              transactions are removed.
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

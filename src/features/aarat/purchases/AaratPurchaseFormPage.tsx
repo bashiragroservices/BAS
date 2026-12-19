@@ -118,9 +118,14 @@ export const AaratPurchaseFormPage: React.FC = () => {
     return roundPKR((netWeightKg / 100) * agreedRate);
   }, [rateBasis, netMann, netWeightKg, agreedRate]);
 
+  const isPostedEdit = Boolean(editId && existing?.status === 'Posted');
+  const isReversed = Boolean(editId && existing?.status === 'Reversed');
+  const hasLinkedPayments = isPostedEdit && (existing?.paidAmount ?? 0) > 0;
+
   const totalDeductions = deductions.reduce((s, d) => s + roundPKR(d.amount), 0);
   const netPayable = Math.max(0, grossAmount - totalDeductions);
-  const effectivePaid = Math.min(netPayable, roundPKR(paidNow));
+  const effectivePaid = isPostedEdit && existing ? existing.paidAmount : Math.min(netPayable, roundPKR(paidNow));
+  const belowPaidFloor = isPostedEdit && existing ? netPayable < existing.paidAmount : false;
   const remaining = Math.max(0, netPayable - effectivePaid);
   const payStatus =
     effectivePaid === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
@@ -254,26 +259,49 @@ export const AaratPurchaseFormPage: React.FC = () => {
           >
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            disabled={weightInvalid}
-            onClick={() => setConfirmOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              check_circle
-            </span>
-            <span>Save &amp; Post Purchase</span>
-          </button>
+          {!isPostedEdit && !isReversed && (
+            <button
+              type="button"
+              onClick={handleSaveDraft}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
+            >
+              Save as Draft
+            </button>
+          )}
+          {!isReversed && (
+            <button
+              type="button"
+              disabled={weightInvalid || belowPaidFloor}
+              onClick={() => setConfirmOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                check_circle
+              </span>
+              <span>{isPostedEdit ? 'Save & Update Purchase' : 'Save & Post Purchase'}</span>
+            </button>
+          )}
         </div>
       </section>
+
+      {isReversed && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          This Aarat purchase is Reversed and cannot be edited.
+        </div>
+      )}
+
+      {belowPaidFloor && existing && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          Net payable ({formatPKR(netPayable)}) cannot be less than already paid amount (
+          {formatPKR(existing.paidAmount)}).
+        </div>
+      )}
 
       {/* 1. Farmer & Commodity Information */}
       <section
@@ -307,8 +335,9 @@ export const AaratPurchaseFormPage: React.FC = () => {
             <select
               id="farmer-select"
               value={farmerCode}
+              disabled={hasLinkedPayments || isReversed}
               onChange={(e) => setFarmerCode(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {farmers
                 .filter((f) => f.status === 'Active' || f.code === farmerCode)
@@ -318,6 +347,11 @@ export const AaratPurchaseFormPage: React.FC = () => {
                   </option>
                 ))}
             </select>
+            {hasLinkedPayments && (
+              <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                Farmer cannot be changed after payments are recorded.
+              </p>
+            )}
           </div>
 
           <div>
@@ -785,25 +819,33 @@ export const AaratPurchaseFormPage: React.FC = () => {
                   htmlFor="paid-now"
                   className="block font-label text-label-lg text-light-on-surface"
                 >
-                  Paid Now (PKR)
+                  {isPostedEdit ? 'Already Paid (PKR)' : 'Paid Now (PKR)'}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setPaidNow(netPayable)}
-                  className="font-label text-label-sm text-light-primary hover:underline cursor-pointer"
-                >
-                  Full Net Payable
-                </button>
+                {!isPostedEdit && !isReversed && (
+                  <button
+                    type="button"
+                    onClick={() => setPaidNow(netPayable)}
+                    className="font-label text-label-sm text-light-primary hover:underline cursor-pointer"
+                  >
+                    Full Net Payable
+                  </button>
+                )}
               </div>
               <input
                 id="paid-now"
                 type="number"
                 min={0}
                 max={netPayable}
-                value={paidNow}
+                value={effectivePaid}
+                disabled={isPostedEdit || isReversed}
                 onChange={(e) => setPaidNow(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60 disabled:cursor-not-allowed"
               />
+              {isPostedEdit && (
+                <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                  Edit or delete existing payments from Purchase Details or Farmer Khata.
+                </p>
+              )}
             </div>
 
             <div>

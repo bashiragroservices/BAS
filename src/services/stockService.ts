@@ -58,4 +58,37 @@ export const stockService = {
     }
     return mockStore.toggleProductStatus(productCode);
   },
+
+  async deleteProduct(productCode: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/stock/products/${productCode}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
+
+  async updateAdjustment(
+    productCode: string,
+    movementNo: string,
+    payload: { qty: number; reason: string },
+  ): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/stock/products/${productCode}/movements/${movementNo}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      return;
+    }
+    throw new Error('Editing adjustments is only supported when connected to the backend API.');
+  },
+
+  async deleteAdjustment(productCode: string, movementNo: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/stock/products/${productCode}/movements/${movementNo}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
+    throw new Error('Deleting adjustments is only supported when connected to the backend API.');
+  },
 };

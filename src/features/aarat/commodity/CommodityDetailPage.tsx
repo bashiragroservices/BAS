@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
-import { formatNumber, formatPKR, todayIsoDate } from '@/lib/formatters';
+import { CommodityMovement } from '@/types/domain';
+import { formatNumber, formatPKR, parseDisplayDateToIso, todayIsoDate } from '@/lib/formatters';
 import { stockAdjustmentSchema } from '@/lib/validators';
 import { downloadCsv } from '@/lib/csvExport';
 import { triggerBrowserPrint } from '@/lib/printUtils';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
 
 export const CommodityDetailPage: React.FC = () => {
@@ -20,6 +22,13 @@ export const CommodityDetailPage: React.FC = () => {
   const openAdjOnMount = Boolean((location.state as { openAdj?: boolean } | null)?.openAdj);
   const [moreOpen, setMoreOpen] = useState(false);
   const [adjOpen, setAdjOpen] = useState(false);
+  const [editingAdj, setEditingAdj] = useState<CommodityMovement | null>(null);
+  const [deleteAdjTarget, setDeleteAdjTarget] = useState<CommodityMovement | null>(null);
+  const [deletingAdj, setDeletingAdj] = useState(false);
+  const [deleteAdjErr, setDeleteAdjErr] = useState<string | null>(null);
+  const [deleteCmdOpen, setDeleteCmdOpen] = useState(false);
+  const [deletingCmd, setDeletingCmd] = useState(false);
+  const [deleteCmdErr, setDeleteCmdErr] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
   // Filters & Pagination for Commodity Movements
@@ -145,17 +154,28 @@ export const CommodityDetailPage: React.FC = () => {
       return;
     }
     try {
-      await aaratService.adjustCommodity(
-        commodity.code,
-        'Reduce Stock (−)',
-        parsed.data.quantity,
-        parsed.data.reason,
-      );
-      await queryClient.invalidateQueries();
-      setAdjOpen(false);
-      showToast('Commodity shrinkage / loss write-off saved to ledger', 'success');
+      if (editingAdj) {
+        await aaratService.updateCommodityAdjustment(commodity.code, editingAdj.id, {
+          qtyMann: parsed.data.quantity,
+          reason: parsed.data.reason,
+        });
+        await queryClient.invalidateQueries();
+        setEditingAdj(null);
+        setAdjOpen(false);
+        showToast('Commodity adjustment updated and balances recalculated', 'success');
+      } else {
+        await aaratService.adjustCommodity(
+          commodity.code,
+          'Reduce Stock (−)',
+          parsed.data.quantity,
+          parsed.data.reason,
+        );
+        await queryClient.invalidateQueries();
+        setAdjOpen(false);
+        showToast('Commodity shrinkage / loss write-off saved to ledger', 'success');
+      }
     } catch (err) {
-      setAdjErr(err instanceof Error ? err.message : 'Unable to save commodity stock reduction');
+      setAdjErr(err instanceof Error ? err.message : 'Unable to save commodity stock adjustment');
     }
   };
 
@@ -262,6 +282,10 @@ export const CommodityDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setEditingAdj(null);
+                setAdjQty('5');
+                setAdjReason('Moisture Shrinkage / Dryage');
+                setAdjDate(todayIsoDate());
                 setAdjErr(null);
                 setAdjOpen(true);
               }}
@@ -313,6 +337,19 @@ export const CommodityDetailPage: React.FC = () => {
                     <span className="material-symbols-outlined text-[16px]">add_circle</span>
                     <span>Record Farmer Purchase</span>
                   </Link>
+                  <div className="my-1 border-t border-light-outline" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setDeleteCmdErr(null);
+                      setDeleteCmdOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span>Delete Commodity</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -802,24 +839,53 @@ export const CommodityDetailPage: React.FC = () => {
                           {formatNumber(m.balanceAfterMann, 2)} Mann
                         </td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap no-print">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (m.reference.startsWith('ARP-')) {
-                                navigate(`/aarat/purchases/${m.reference}`);
-                              } else if (m.reference.startsWith('AAR-')) {
-                                navigate(`/aarat/sales/${m.reference}`);
-                              } else {
-                                showToast(
-                                  `${m.type} (${m.reference}): ${m.partyOrDescription}`,
-                                  'info',
-                                );
-                              }
-                            }}
-                            className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
-                          >
-                            View
-                          </button>
+                          {m.type === 'Adjustment' ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingAdj(m);
+                                  setAdjQty(String(Math.abs(m.qtyChangeMann) || 1));
+                                  setAdjReason(m.partyOrDescription);
+                                  setAdjDate(parseDisplayDateToIso(m.date) || todayIsoDate());
+                                  setAdjErr(null);
+                                  setAdjOpen(true);
+                                }}
+                                className="px-2 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-md cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteAdjErr(null);
+                                  setDeleteAdjTarget(m);
+                                }}
+                                className="px-2 py-1 rounded bg-light-surface border border-light-outline text-error-30 hover:bg-error-95 font-label text-label-md cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (m.reference.startsWith('ARP-')) {
+                                  navigate(`/aarat/purchases/${m.reference}`);
+                                } else if (m.reference.startsWith('AAR-')) {
+                                  navigate(`/aarat/sales/${m.reference}`);
+                                } else {
+                                  showToast(
+                                    `${m.type} (${m.reference}): ${m.partyOrDescription}`,
+                                    'info',
+                                  );
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
+                            >
+                              View
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -884,8 +950,11 @@ export const CommodityDetailPage: React.FC = () => {
       {/* Stock Adjustment Modal */}
       <Modal
         open={adjOpen}
-        onClose={() => setAdjOpen(false)}
-        title="Adjust Commodity Stock"
+        onClose={() => {
+          setEditingAdj(null);
+          setAdjOpen(false);
+        }}
+        title={editingAdj ? `Edit Adjustment ${editingAdj.reference}` : 'Adjust Commodity Stock'}
         subtitle={`${commodity.name} (${commodity.code})`}
         maxWidthClass="max-w-lg"
       >
@@ -965,6 +1034,12 @@ export const CommodityDetailPage: React.FC = () => {
                 <option value="Weighbridge Reconciliation">Weighbridge Reconciliation</option>
                 <option value="Cleaning / Grading Loss">Cleaning / Grading Loss</option>
                 <option value="Spoilage / Damage">Spoilage / Damage</option>
+                {![
+                  'Moisture Shrinkage / Dryage',
+                  'Weighbridge Reconciliation',
+                  'Cleaning / Grading Loss',
+                  'Spoilage / Damage',
+                ].includes(adjReason) && <option value={adjReason}>{adjReason}</option>}
               </select>
             </div>
             <div>
@@ -988,7 +1063,10 @@ export const CommodityDetailPage: React.FC = () => {
           <footer className="pt-3 border-t border-light-outline flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => setAdjOpen(false)}
+              onClick={() => {
+                setEditingAdj(null);
+                setAdjOpen(false);
+              }}
               className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg cursor-pointer"
             >
               Cancel
@@ -997,11 +1075,71 @@ export const CommodityDetailPage: React.FC = () => {
               type="submit"
               className="px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer"
             >
-              Save Adjustment
+              {editingAdj ? 'Update Adjustment' : 'Save Adjustment'}
             </button>
           </footer>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteAdjTarget)}
+        onClose={() => {
+          setDeleteAdjTarget(null);
+          setDeleteAdjErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deleteAdjTarget) return;
+          setDeletingAdj(true);
+          setDeleteAdjErr(null);
+          try {
+            await aaratService.deleteCommodityAdjustment(commodity.code, deleteAdjTarget.id);
+            await queryClient.invalidateQueries();
+            setDeleteAdjTarget(null);
+            showToast('Commodity adjustment deleted and stock restored', 'success');
+          } catch (err) {
+            setDeleteAdjErr(err instanceof Error ? err.message : 'Unable to delete adjustment');
+          } finally {
+            setDeletingAdj(false);
+          }
+        }}
+        loading={deletingAdj}
+        error={deleteAdjErr}
+        title={`Delete Adjustment ${deleteAdjTarget?.reference ?? ''}`}
+        description="Deleting this write-off will restore the reduced Mann quantity back into available commodity stock."
+      />
+
+      <ConfirmDeleteModal
+        open={deleteCmdOpen}
+        onClose={() => {
+          setDeleteCmdOpen(false);
+          setDeleteCmdErr(null);
+        }}
+        onConfirm={async () => {
+          setDeletingCmd(true);
+          setDeleteCmdErr(null);
+          try {
+            await aaratService.deleteCommodity(commodity.code);
+            await queryClient.invalidateQueries();
+            setDeleteCmdOpen(false);
+            showToast(`Deleted commodity ${commodity.name}`, 'success');
+            navigate('/aarat/commodities');
+          } catch (err) {
+            setDeleteCmdErr(err instanceof Error ? err.message : 'Unable to delete commodity');
+          } finally {
+            setDeletingCmd(false);
+          }
+        }}
+        loading={deletingCmd}
+        error={deleteCmdErr}
+        title={`Delete Commodity ${commodity.code}`}
+        description={
+          <>
+            Permanently delete <strong>{commodity.name}</strong> ({commodity.code})? Commodities
+            referenced by Aarat purchases or sales cannot be deleted until those transactions are
+            removed.
+          </>
+        }
+      />
     </>
   );
 };

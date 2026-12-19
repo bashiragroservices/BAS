@@ -38,6 +38,8 @@ export const khataService = {
       name: string;
       phone: string;
       address: string;
+      openingBalance?: number;
+      openingAaratBalance?: number;
       status: 'Active' | 'Inactive';
       notes?: string;
     },
@@ -68,6 +70,7 @@ export const khataService = {
       method: PaymentMethod;
       division: 'Agriculture Store' | 'Aarat Trading';
       reference: string;
+      notes?: string;
     },
   ): Promise<void> {
     if (!USE_MOCK_ADAPTER) {
@@ -125,6 +128,7 @@ export const khataService = {
       contactPerson?: string;
       phone: string;
       address: string;
+      openingBalance?: number;
       status: 'Active' | 'Inactive';
       notes?: string;
     },
@@ -177,5 +181,71 @@ export const khataService = {
     return mockStore.db.khataEntries.filter(
       (e) => e.partyType === partyType && e.partyCode === partyCode,
     );
+  },
+
+  async deleteCustomer(customerCode: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/khata/customers/${customerCode}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
+
+  async updateCustomerPayment(
+    customerCode: string,
+    paymentNo: string,
+    payload: { amount: number; date: string; method: PaymentMethod; reference: string; notes?: string },
+  ): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/khata/customers/${customerCode}/payments/${paymentNo}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      return;
+    }
+    throw new Error('Editing payments is only supported when connected to the backend API.');
+  },
+
+  async deleteCustomerPayment(customerCode: string, paymentNo: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/khata/customers/${customerCode}/payments/${paymentNo}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
+    throw new Error('Deleting payments is only supported when connected to the backend API.');
+  },
+
+  async deleteSupplier(supplierCode: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/khata/suppliers/${supplierCode}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
+
+  async updateSupplierPayment(
+    supplierCode: string,
+    paymentNo: string,
+    payload: { amount: number; date: string; method: PaymentMethod; reference: string; notes?: string },
+  ): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/khata/suppliers/${supplierCode}/payments/${paymentNo}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      return;
+    }
+    throw new Error('Editing payments is only supported when connected to the backend API.');
+  },
+
+  async deleteSupplierPayment(supplierCode: string, paymentNo: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/khata/suppliers/${supplierCode}/payments/${paymentNo}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
+    throw new Error('Deleting payments is only supported when connected to the backend API.');
   },
 };

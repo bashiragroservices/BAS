@@ -10,6 +10,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Drawer } from '@/components/ui/Drawer';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
+import { EditPaymentModal, EditablePayment } from '@/components/ui/EditPaymentModal';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { ThermalStoreSaleReceipt } from '@/components/print/ThermalStoreSaleReceipt';
 
@@ -35,6 +37,13 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
   const [receiveModalOpen, setReceiveModalOpen] = useState(false);
   const [reverseModalOpen, setReverseModalOpen] = useState(false);
   const [receiptPrintOpen, setReceiptPrintOpen] = useState(false);
+  const [deleteSaleOpen, setDeleteSaleOpen] = useState(false);
+  const [deletingSale, setDeletingSale] = useState(false);
+  const [deleteSaleErr, setDeleteSaleErr] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<EditablePayment | null>(null);
+  const [deletePaymentTarget, setDeletePaymentTarget] = useState<string | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
+  const [deletePaymentErr, setDeletePaymentErr] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
   // Payment form state
@@ -215,6 +224,17 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                   <span>Print Invoice</span>
                 </button>
 
+                {sale.status !== 'Reversed' && (
+                  <Link
+                    to={`/sales/${sale.id}/edit`}
+                    onClick={onClose}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">edit</span>
+                    <span>Edit</span>
+                  </Link>
+                )}
+
                 <div ref={moreRef} className="relative">
                   <button
                     type="button"
@@ -240,19 +260,21 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                         </span>
                         <span>Download Invoice</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          navigate(`/customers-khata/${sale.customerCode}`);
-                        }}
-                        className="w-full px-3.5 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2 cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant">
-                          groups
-                        </span>
-                        <span>View Customer Khata</span>
-                      </button>
+                      {!(sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            navigate(`/customers-khata/${sale.customerCode}`);
+                          }}
+                          className="w-full px-3.5 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant">
+                            groups
+                          </span>
+                          <span>View Customer Khata</span>
+                        </button>
+                      )}
                       {sale.status === 'Posted' && (
                         <>
                           <div className="my-1 border-t border-light-outline" />
@@ -269,6 +291,19 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                           </button>
                         </>
                       )}
+                      <div className="my-1 border-t border-light-outline" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setDeleteSaleErr(null);
+                          setDeleteSaleOpen(true);
+                        }}
+                        className="w-full px-3.5 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">delete</span>
+                        <span>Delete Sale</span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -383,20 +418,26 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">Phone</dt>
               <dd className="font-body text-body-sm text-light-on-surface tabular-nums">
-                {sale.customerPhone}
+                {sale.customerPhone || '—'}
               </dd>
             </div>
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">Address</dt>
               <dd className="font-body text-body-sm text-light-on-surface">
-                {customer?.address || 'Okara, Punjab'}
+                {sale.isWalkIn || sale.customerCode === 'WALK-IN'
+                  ? '—'
+                  : customer?.address || '—'}
               </dd>
             </div>
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">
                 Customer Account
               </dt>
-              <dd className="font-label text-label-md text-light-on-surface">Customer Khata</dd>
+              <dd className="font-label text-label-md text-light-on-surface">
+                {sale.isWalkIn || sale.customerCode === 'WALK-IN'
+                  ? 'Walk-in (Cash Sale)'
+                  : 'Customer Khata'}
+              </dd>
             </div>
           </dl>
         </section>
@@ -448,6 +489,26 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                 ))}
               </tbody>
               <tfoot className="bg-light-surface-variant border-t border-light-outline">
+                {sale.discount > 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-3.5 py-1.5 font-body text-body-sm text-light-on-surface-variant">
+                      Discount
+                    </td>
+                    <td className="px-3.5 py-1.5 text-right font-body text-body-sm text-light-on-surface tabular-nums">
+                      - {formatPKR(sale.discount)}
+                    </td>
+                  </tr>
+                )}
+                {(sale.shippingFee ?? 0) > 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-3.5 py-1.5 font-body text-body-sm text-light-on-surface-variant">
+                      Shipping Fee
+                    </td>
+                    <td className="px-3.5 py-1.5 text-right font-body text-body-sm text-light-on-surface tabular-nums">
+                      + {formatPKR(sale.shippingFee ?? 0)}
+                    </td>
+                  </tr>
+                )}
                 <tr>
                   <td colSpan={3} className="px-3.5 py-2.5 font-label text-label-md text-light-on-surface">
                     Total
@@ -456,6 +517,16 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                     {formatPKR(sale.totalAmount)}
                   </td>
                 </tr>
+                {(sale.advanceApplied ?? 0) > 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-3.5 py-1.5 font-body text-body-sm text-agriculture-green">
+                      Advance Credit Deducted
+                    </td>
+                    <td className="px-3.5 py-1.5 text-right font-label text-label-md text-agriculture-green tabular-nums">
+                      {formatPKR(sale.advanceApplied ?? 0)}
+                    </td>
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>
@@ -518,12 +589,15 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                   <th className="px-3.5 py-2 text-right font-label text-label-md text-light-on-surface-variant">
                     Amount
                   </th>
+                  <th className="px-3.5 py-2 text-right font-label text-label-md text-light-on-surface-variant no-print">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline">
                 {sale.payments.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-3.5 py-3 text-center font-body text-body-sm text-light-on-surface-variant">
+                    <td colSpan={5} className="px-3.5 py-3 text-center font-body text-body-sm text-light-on-surface-variant">
                       No payments received yet.
                     </td>
                   </tr>
@@ -542,6 +616,42 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                       <td className="px-3.5 py-2.5 text-right font-label text-label-md text-light-on-secondary-container tabular-nums">
                         {formatPKR(p.amount)}
                       </td>
+                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap no-print">
+                        {sale.isWalkIn || sale.customerCode === 'WALK-IN' ? (
+                          <span className="font-body text-body-sm text-light-on-surface-variant">—</span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingPayment({
+                                  id: p.id,
+                                  date: p.date,
+                                  amount: p.amount,
+                                  method: p.method,
+                                  reference: p.reference,
+                                  notes: p.notes,
+                                })
+                              }
+                              aria-label={`Edit payment ${p.id}`}
+                              className="p-1 rounded text-light-on-surface-variant hover:text-light-primary hover:bg-primary-99 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeletePaymentErr(null);
+                                setDeletePaymentTarget(p.id);
+                              }}
+                              aria-label={`Delete payment ${p.id}`}
+                              className="p-1 rounded text-light-on-surface-variant hover:text-error-30 hover:bg-error-95 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </td>
                     </tr>
                   ))
                 )}
@@ -554,6 +664,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                   <td className="px-3.5 py-2 text-right font-headline text-headline-sm text-light-on-secondary-container tabular-nums">
                     {formatPKR(sale.receivedAmount)}
                   </td>
+                  <td className="no-print" />
                 </tr>
               </tfoot>
             </table>
@@ -797,6 +908,80 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
           recordedBy={user?.name}
         />
       </PrintPreviewModal>
+
+      <ConfirmDeleteModal
+        open={deleteSaleOpen}
+        onClose={() => {
+          setDeleteSaleOpen(false);
+          setDeleteSaleErr(null);
+        }}
+        onConfirm={async () => {
+          setDeletingSale(true);
+          setDeleteSaleErr(null);
+          try {
+            await salesService.remove(sale.id);
+            await queryClient.invalidateQueries();
+            setDeleteSaleOpen(false);
+            showToast(`Deleted sale ${sale.id}`, 'success');
+            onClose();
+          } catch (err) {
+            setDeleteSaleErr(err instanceof Error ? err.message : 'Unable to delete sale');
+          } finally {
+            setDeletingSale(false);
+          }
+        }}
+        loading={deletingSale}
+        error={deleteSaleErr}
+        title={`Delete Sale ${sale.id}`}
+        description={
+          <>
+            Permanently delete sale <strong>{sale.id}</strong> ({sale.customerName})?
+            {sale.status === 'Posted'
+              ? ' Sold item quantities, customer Khata balance, and linked payments will be rolled back.'
+              : ' This record will be permanently removed.'}
+          </>
+        }
+      />
+
+      <EditPaymentModal
+        open={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title={`Edit Payment ${editingPayment?.id ?? ''}`}
+        payment={editingPayment}
+        onSave={async (payload) => {
+          if (!editingPayment) return;
+          await khataService.updateCustomerPayment(sale.customerCode, editingPayment.id, payload);
+          await queryClient.invalidateQueries();
+          showToast('Customer payment updated', 'success');
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePaymentTarget)}
+        onClose={() => {
+          setDeletePaymentTarget(null);
+          setDeletePaymentErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deletePaymentTarget) return;
+          setDeletingPayment(true);
+          setDeletePaymentErr(null);
+          try {
+            await khataService.deleteCustomerPayment(sale.customerCode, deletePaymentTarget);
+            await queryClient.invalidateQueries();
+            setDeletePaymentTarget(null);
+            showToast('Payment deleted and balances updated', 'success');
+          } catch (err) {
+            setDeletePaymentErr(err instanceof Error ? err.message : 'Unable to delete payment');
+          } finally {
+            setDeletingPayment(false);
+          }
+        }}
+        loading={deletingPayment}
+        error={deletePaymentErr}
+        title={`Delete Payment ${deletePaymentTarget ?? ''}`}
+        description="Deleting this payment will reverse its credit from the sale and customer Khata balance."
+      />
     </>
   );
 };

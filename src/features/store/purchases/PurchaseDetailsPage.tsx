@@ -10,6 +10,8 @@ import { paymentSchema } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
+import { EditPaymentModal, EditablePayment } from '@/components/ui/EditPaymentModal';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { ThermalPurchaseReceipt } from '@/components/print/ThermalPurchaseReceipt';
 
@@ -26,6 +28,13 @@ export const PurchaseDetailsPage: React.FC = () => {
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [reverseModalOpen, setReverseModalOpen] = useState(false);
   const [receiptPrintOpen, setReceiptPrintOpen] = useState(false);
+  const [deletePurchaseOpen, setDeletePurchaseOpen] = useState(false);
+  const [deletingPurchase, setDeletingPurchase] = useState(false);
+  const [deletePurchaseErr, setDeletePurchaseErr] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<EditablePayment | null>(null);
+  const [deletePaymentTarget, setDeletePaymentTarget] = useState<string | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
+  const [deletePaymentErr, setDeletePaymentErr] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
   const [payAmount, setPayAmount] = useState('');
@@ -136,6 +145,38 @@ export const PurchaseDetailsPage: React.FC = () => {
     }
   };
 
+  const handleDeletePurchase = async () => {
+    setDeletingPurchase(true);
+    setDeletePurchaseErr(null);
+    try {
+      await purchaseService.remove(purchase.id);
+      await queryClient.invalidateQueries();
+      setDeletePurchaseOpen(false);
+      showToast(`Deleted purchase ${purchase.id}`, 'success');
+      navigate('/purchases');
+    } catch (err) {
+      setDeletePurchaseErr(err instanceof Error ? err.message : 'Unable to delete purchase');
+    } finally {
+      setDeletingPurchase(false);
+    }
+  };
+
+  const handleDeletePayment = async () => {
+    if (!deletePaymentTarget) return;
+    setDeletingPayment(true);
+    setDeletePaymentErr(null);
+    try {
+      await khataService.deleteSupplierPayment(purchase.supplierCode, deletePaymentTarget);
+      await queryClient.invalidateQueries();
+      setDeletePaymentTarget(null);
+      showToast('Payment deleted and balances updated', 'success');
+    } catch (err) {
+      setDeletePaymentErr(err instanceof Error ? err.message : 'Unable to delete payment');
+    } finally {
+      setDeletingPayment(false);
+    }
+  };
+
   return (
     <>
       <section aria-label="Purchase Header" className="flex flex-col gap-3">
@@ -207,6 +248,16 @@ export const PurchaseDetailsPage: React.FC = () => {
               <span className="font-label text-label-lg">Print Purchase Receipt</span>
             </button>
 
+            {purchase.status !== 'Reversed' && (
+              <Link
+                to={`/purchases/${purchase.id}/edit`}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-surface text-light-primary border border-light-outline hover:bg-primary-99 whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[18px]">edit</span>
+                <span className="font-label text-label-lg">Edit Purchase</span>
+              </Link>
+            )}
+
             {remaining > 0 && purchase.status !== 'Reversed' && (
               <button
                 type="button"
@@ -271,6 +322,19 @@ export const PurchaseDetailsPage: React.FC = () => {
                       </button>
                     </>
                   )}
+                  <div className="my-1 border-t border-light-outline" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setDeletePurchaseErr(null);
+                      setDeletePurchaseOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span>Delete Purchase</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -683,13 +747,41 @@ export const PurchaseDetailsPage: React.FC = () => {
                       {p.recordedBy}
                     </td>
                     <td className="px-5 py-3.5 text-right whitespace-nowrap no-print">
-                      <button
-                        type="button"
-                        onClick={() => setReceiptPrintOpen(true)}
-                        className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
-                      >
-                        Receipt
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setReceiptPrintOpen(true)}
+                          className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
+                        >
+                          Receipt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingPayment({
+                              id: p.id,
+                              date: p.date,
+                              amount: p.amount,
+                              method: p.method,
+                              reference: p.reference,
+                              notes: p.notes,
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-md cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeletePaymentErr(null);
+                            setDeletePaymentTarget(p.id);
+                          }}
+                          className="px-2 py-1 rounded bg-light-surface border border-light-outline text-error-30 hover:bg-error-95 font-label text-label-md cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -993,6 +1085,52 @@ export const PurchaseDetailsPage: React.FC = () => {
           recordedBy={user?.name}
         />
       </PrintPreviewModal>
+
+      <ConfirmDeleteModal
+        open={deletePurchaseOpen}
+        onClose={() => {
+          setDeletePurchaseOpen(false);
+          setDeletePurchaseErr(null);
+        }}
+        onConfirm={handleDeletePurchase}
+        loading={deletingPurchase}
+        error={deletePurchaseErr}
+        title={`Delete Purchase ${purchase.id}`}
+        description={
+          <>
+            Permanently delete purchase <strong>{purchase.id}</strong> ({purchase.supplierName})?
+            {purchase.status === 'Posted'
+              ? ' Purchased inventory, weighted average costs, supplier Khata balance, and linked payments will be rolled back.'
+              : ' This record will be permanently removed.'}
+          </>
+        }
+      />
+
+      <EditPaymentModal
+        open={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title={`Edit Payment ${editingPayment?.id ?? ''}`}
+        payment={editingPayment}
+        onSave={async (payload) => {
+          if (!editingPayment) return;
+          await khataService.updateSupplierPayment(purchase.supplierCode, editingPayment.id, payload);
+          await queryClient.invalidateQueries();
+          showToast('Supplier payment updated', 'success');
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePaymentTarget)}
+        onClose={() => {
+          setDeletePaymentTarget(null);
+          setDeletePaymentErr(null);
+        }}
+        onConfirm={handleDeletePayment}
+        loading={deletingPayment}
+        error={deletePaymentErr}
+        title={`Delete Payment ${deletePaymentTarget ?? ''}`}
+        description="Deleting this payment will reverse its deduction from the purchase and supplier Khata balance."
+      />
     </>
   );
 };

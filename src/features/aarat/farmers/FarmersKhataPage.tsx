@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatPKR } from '@/lib/formatters';
+import { Farmer } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
 
 export const FarmersKhataPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { showToast } = useToast();
 
   const [search, setSearch] = useState('');
@@ -17,6 +20,25 @@ export const FarmersKhataPage: React.FC = () => {
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<Farmer | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await aaratService.deleteFarmer(deleteTarget.code);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted farmer ${deleteTarget.name}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Unable to delete farmer');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: farmers = [] } = useQuery({
     queryKey: ['farmers'],
@@ -376,7 +398,6 @@ export const FarmersKhataPage: React.FC = () => {
                             icon: 'block',
                             label:
                               f.status === 'Active' ? 'Deactivate Farmer' : 'Activate Farmer',
-                            danger: f.status === 'Active',
                             onClick: () =>
                               showToast(
                                 f.status === 'Active'
@@ -384,6 +405,15 @@ export const FarmersKhataPage: React.FC = () => {
                                   : `${f.name} activated`,
                                 'info',
                               ),
+                          },
+                          {
+                            icon: 'delete',
+                            label: 'Delete Farmer',
+                            danger: true,
+                            onClick: () => {
+                              setDeleteErr(null);
+                              setDeleteTarget(f);
+                            },
                           },
                         ]}
                       />
@@ -404,6 +434,27 @@ export const FarmersKhataPage: React.FC = () => {
           itemLabel="farmers"
         />
       </section>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Farmer ${deleteTarget?.code ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code})? Farmers
+              with existing Aarat purchases or payment records cannot be deleted until those
+              transactions are removed.
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

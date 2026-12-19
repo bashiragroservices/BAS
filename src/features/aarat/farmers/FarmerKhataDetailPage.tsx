@@ -4,11 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { khataService } from '@/services/khataService';
 import { KhataLedgerEntry, PaymentMethod } from '@/types/domain';
-import { formatPKR, roundPKR, todayIsoDate } from '@/lib/formatters';
+import { formatPKR, parseDisplayDateToIso, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { paymentSchema } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
+import { EditPaymentModal, EditablePayment } from '@/components/ui/EditPaymentModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { A4FarmerKhataStatement } from '@/components/print/A4FarmerKhataStatement';
@@ -65,6 +67,13 @@ export const FarmerKhataDetailPage: React.FC = () => {
   const [payOpen, setPayOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [selectedTx, setSelectedTx] = useState<KhataLedgerEntry | null>(null);
+  const [deleteFarmerOpen, setDeleteFarmerOpen] = useState(false);
+  const [deletingFarmer, setDeletingFarmer] = useState(false);
+  const [deleteFarmerErr, setDeleteFarmerErr] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<EditablePayment | null>(null);
+  const [deletePaymentRef, setDeletePaymentRef] = useState<string | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
+  const [deletePaymentErr, setDeletePaymentErr] = useState<string | null>(null);
 
   const [payAmt, setPayAmt] = useState('');
   const [payDate, setPayDate] = useState(() => todayIsoDate());
@@ -316,6 +325,19 @@ export const FarmerKhataDetailPage: React.FC = () => {
                     </span>
                     <span>New Aarat Purchase</span>
                   </Link>
+                  <div className="my-1 border-t border-light-outline" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setDeleteFarmerErr(null);
+                      setDeleteFarmerOpen(true);
+                    }}
+                    className="w-full px-4 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span>Delete Farmer</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -982,7 +1004,40 @@ export const FarmerKhataDetailPage: React.FC = () => {
                 {formatPKR(selectedTx.debit || selectedTx.credit)}
               </span>
             </div>
-            <div className="pt-3 flex justify-end">
+            <div className="pt-3 flex flex-wrap items-center justify-end gap-2">
+              {(selectedTx.type === 'Payment' || selectedTx.reference.startsWith('PAY-')) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tx = selectedTx;
+                      setSelectedTx(null);
+                      setEditingPayment({
+                        id: tx.reference,
+                        date: parseDisplayDateToIso(tx.date) || todayIsoDate(),
+                        amount: tx.debit || tx.credit,
+                        method: (tx.method as PaymentMethod) || 'Cash',
+                        reference: tx.reference,
+                      });
+                    }}
+                    className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-lg hover:bg-light-surface-variant cursor-pointer"
+                  >
+                    Edit Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ref = selectedTx.reference;
+                      setSelectedTx(null);
+                      setDeletePaymentErr(null);
+                      setDeletePaymentRef(ref);
+                    }}
+                    className="px-4 py-2 rounded bg-light-surface border border-light-outline text-error-30 font-label text-label-lg hover:bg-error-95 cursor-pointer"
+                  >
+                    Delete Payment
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedTx(null)}
@@ -1011,6 +1066,79 @@ export const FarmerKhataDetailPage: React.FC = () => {
           generatedBy={user?.name}
         />
       </PrintPreviewModal>
+
+      <ConfirmDeleteModal
+        open={deleteFarmerOpen}
+        onClose={() => {
+          setDeleteFarmerOpen(false);
+          setDeleteFarmerErr(null);
+        }}
+        onConfirm={async () => {
+          setDeletingFarmer(true);
+          setDeleteFarmerErr(null);
+          try {
+            await aaratService.deleteFarmer(farmer.code);
+            await queryClient.invalidateQueries();
+            setDeleteFarmerOpen(false);
+            showToast(`Deleted farmer ${farmer.name}`, 'success');
+            navigate('/aarat/farmers');
+          } catch (err) {
+            setDeleteFarmerErr(err instanceof Error ? err.message : 'Unable to delete farmer');
+          } finally {
+            setDeletingFarmer(false);
+          }
+        }}
+        loading={deletingFarmer}
+        error={deleteFarmerErr}
+        title={`Delete Farmer ${farmer.code}`}
+        description={
+          <>
+            Permanently delete <strong>{farmer.name}</strong> ({farmer.code})? Farmers with existing
+            Aarat purchases or payment records cannot be deleted until those transactions are
+            removed.
+          </>
+        }
+      />
+
+      <EditPaymentModal
+        open={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title={`Edit Farmer Payment ${editingPayment?.id ?? ''}`}
+        payment={editingPayment}
+        onSave={async (payload) => {
+          if (!editingPayment) return;
+          await aaratService.updateFarmerPayment(farmer.code, editingPayment.id, payload);
+          await queryClient.invalidateQueries();
+          showToast('Farmer payment updated and Khata recalculated', 'success');
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePaymentRef)}
+        onClose={() => {
+          setDeletePaymentRef(null);
+          setDeletePaymentErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deletePaymentRef) return;
+          setDeletingPayment(true);
+          setDeletePaymentErr(null);
+          try {
+            await aaratService.deleteFarmerPayment(farmer.code, deletePaymentRef);
+            await queryClient.invalidateQueries();
+            setDeletePaymentRef(null);
+            showToast('Farmer payment deleted and balances recalculated', 'success');
+          } catch (err) {
+            setDeletePaymentErr(err instanceof Error ? err.message : 'Unable to delete payment');
+          } finally {
+            setDeletingPayment(false);
+          }
+        }}
+        loading={deletingPayment}
+        error={deletePaymentErr}
+        title={`Delete Farmer Payment ${deletePaymentRef ?? ''}`}
+        description="Deleting this payment will reverse its deduction from the farmer Khata balance and any linked Aarat purchase."
+      />
     </>
   );
 };

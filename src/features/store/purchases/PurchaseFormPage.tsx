@@ -73,7 +73,13 @@ export const PurchaseFormPage: React.FC = () => {
     if (existing) {
       setSupplierCode(existing.supplierCode);
       setPurchaseDate(existing.isoDate || todayIsoDate());
-      setOtherCharges(existing.otherCharges);
+      if (existing.otherCharges < 0) {
+        setDiscountAmount(Math.abs(existing.otherCharges));
+        setOtherCharges(0);
+      } else {
+        setDiscountAmount(0);
+        setOtherCharges(existing.otherCharges);
+      }
       setPaidNow(existing.paidAmount);
       setNotes(existing.notes || '');
       setRows(
@@ -87,6 +93,10 @@ export const PurchaseFormPage: React.FC = () => {
       );
     }
   }, [existing]);
+
+  const isPostedEdit = Boolean(editId && existing?.status === 'Posted');
+  const isReversed = Boolean(editId && existing?.status === 'Reversed');
+  const hasLinkedPayments = isPostedEdit && (existing?.paidAmount ?? 0) > 0;
 
   useEffect(() => {
     if (!editId && suppliers.length > 0 && !suppliers.some((s) => s.code === supplierCode)) {
@@ -144,11 +154,13 @@ export const PurchaseFormPage: React.FC = () => {
 
   const subtotal = enrichedRows.reduce((s, r) => s + r.lineTotal, 0);
   const grandTotal = Math.max(0, subtotal - roundPKR(discountAmount) + roundPKR(otherCharges));
-  const remaining = Math.max(0, grandTotal - roundPKR(paidNow));
+  const belowPaidFloor = isPostedEdit && existing ? grandTotal < existing.paidAmount : false;
+  const effectivePaidNow = isPostedEdit && existing ? existing.paidAmount : roundPKR(paidNow);
+  const remaining = Math.max(0, grandTotal - effectivePaidNow);
   const hasUnitMismatch = enrichedRows.some((r) => r.unitMismatch);
 
   const payStatus =
-    paidNow === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
+    effectivePaidNow === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
 
   const addRow = () => {
     const p = products[0];
@@ -207,7 +219,7 @@ export const PurchaseFormPage: React.FC = () => {
       subtotal,
       otherCharges: roundPKR(otherCharges) - roundPKR(discountAmount),
       totalAmount: grandTotal,
-      paidAmount: Math.min(grandTotal, roundPKR(paidNow)),
+      paidAmount: isPostedEdit && existing ? existing.paidAmount : Math.min(grandTotal, roundPKR(paidNow)),
       status,
       notes: notes || referenceNotes || (supplierInvoiceNo ? `Invoice ${supplierInvoiceNo}` : ''),
     };
@@ -301,23 +313,47 @@ export const PurchaseFormPage: React.FC = () => {
           >
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            Save as Draft
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>Save &amp; Post Purchase</span>
-          </button>
+          {!isPostedEdit && !isReversed && (
+            <button
+              type="button"
+              onClick={handleSaveDraft}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg whitespace-nowrap cursor-pointer"
+            >
+              Save as Draft
+            </button>
+          )}
+          {!isReversed && (
+            <button
+              type="button"
+              disabled={belowPaidFloor}
+              onClick={() => setConfirmOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <span>{isPostedEdit ? 'Save & Update Purchase' : 'Save & Post Purchase'}</span>
+            </button>
+          )}
         </div>
       </section>
+
+      {isReversed && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          This purchase is Reversed and cannot be edited.
+        </div>
+      )}
+
+      {belowPaidFloor && existing && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-error-95 border border-error/30 text-error-30 font-body text-body-sm"
+        >
+          Purchase total ({formatPKR(grandTotal)}) cannot be less than already paid amount (
+          {formatPKR(existing.paidAmount)}).
+        </div>
+      )}
 
       {/* Purchase Information */}
       <section
@@ -349,8 +385,9 @@ export const PurchaseFormPage: React.FC = () => {
             <select
               id="supplier-select"
               value={supplierCode}
+              disabled={hasLinkedPayments || isReversed}
               onChange={(e) => setSupplierCode(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {suppliers
                 .filter((s) => s.status === 'Active' || s.code === supplierCode)
@@ -360,6 +397,11 @@ export const PurchaseFormPage: React.FC = () => {
                   </option>
                 ))}
             </select>
+            {hasLinkedPayments && (
+              <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                Supplier cannot be changed after payments are recorded.
+              </p>
+            )}
           </div>
 
           <div>
@@ -648,17 +690,23 @@ export const PurchaseFormPage: React.FC = () => {
                 htmlFor="paid-now"
                 className="block font-label text-label-lg text-light-on-surface mb-1.5"
               >
-                Paid Now (PKR)
+                {isPostedEdit ? 'Already Paid (PKR)' : 'Paid Now (PKR)'}
               </label>
               <input
                 id="paid-now"
                 type="number"
                 min={0}
                 max={grandTotal}
-                value={paidNow}
+                value={effectivePaidNow}
+                disabled={isPostedEdit || isReversed}
                 onChange={(e) => setPaidNow(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60 disabled:cursor-not-allowed"
               />
+              {isPostedEdit && (
+                <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
+                  Edit or delete existing payments from Purchase Details or Supplier Khata.
+                </p>
+              )}
             </div>
 
             <div>

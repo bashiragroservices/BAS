@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { salesService } from '@/services/salesService';
 import { formatPKR } from '@/lib/formatters';
 import { SaleRecord } from '@/types/domain';
+import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
 import { SaleDetailsDrawer } from './SaleDetailsDrawer';
@@ -12,6 +14,8 @@ export const SalesListPage: React.FC = () => {
   const { id: drawerSaleId } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
   const openPayOnMount = Boolean((location.state as { openPay?: boolean } | null)?.openPay);
   const openPrintOnMount = Boolean((location.state as { openPrint?: boolean } | null)?.openPrint);
 
@@ -23,6 +27,25 @@ export const SalesListPage: React.FC = () => {
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<SaleRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await salesService.remove(deleteTarget.id);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted sale ${deleteTarget.id}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Failed to delete sale');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: sales = [] } = useQuery({
     queryKey: ['sales'],
@@ -57,7 +80,7 @@ export const SalesListPage: React.FC = () => {
         !q ||
         s.id.toLowerCase().includes(q) ||
         s.customerName.toLowerCase().includes(q) ||
-        s.customerPhone.includes(q);
+        (s.customerPhone || '').includes(q);
       const matchesCust = customerFilter === 'all' || s.customerName === customerFilter;
       const matchesPay = paymentFilter === 'all' || pStatus === paymentFilter;
       const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
@@ -378,11 +401,18 @@ export const SalesListPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-4 whitespace-nowrap">
                       <div className="flex flex-col">
-                        <span className="font-label text-label-lg text-light-on-surface">
-                          {sale.customerName}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-label text-label-lg text-light-on-surface">
+                            {sale.customerName}
+                          </span>
+                          {(sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
+                            <span className="px-1.5 py-0.5 rounded bg-light-surface-variant border border-light-outline font-label text-[10px] text-light-on-surface-variant">
+                              Walk-in
+                            </span>
+                          )}
+                        </div>
                         <span className="font-body text-body-sm text-light-on-surface-variant">
-                          {sale.customerPhone}
+                          {sale.customerPhone || '—'}
                         </span>
                       </div>
                     </td>
@@ -451,11 +481,15 @@ export const SalesListPage: React.FC = () => {
                             label: 'View Sale Details',
                             onClick: () => navigate(`/sales/${sale.id}`),
                           },
-                          {
-                            icon: 'edit',
-                            label: 'Edit Sale',
-                            onClick: () => navigate(`/sales/${sale.id}/edit`),
-                          },
+                          ...(sale.status !== 'Reversed'
+                            ? [
+                                {
+                                  icon: 'edit',
+                                  label: 'Edit Sale',
+                                  onClick: () => navigate(`/sales/${sale.id}/edit`),
+                                },
+                              ]
+                            : []),
                           ...(rem > 0 && sale.status !== 'Reversed'
                             ? [
                                 {
@@ -471,6 +505,15 @@ export const SalesListPage: React.FC = () => {
                             label: 'Print Invoice',
                             onClick: () =>
                               navigate(`/sales/${sale.id}`, { state: { openPrint: true } }),
+                          },
+                          {
+                            icon: 'delete',
+                            label: 'Delete Sale',
+                            danger: true,
+                            onClick: () => {
+                              setDeleteErr(null);
+                              setDeleteTarget(sale);
+                            },
                           },
                         ]}
                       />
@@ -511,6 +554,28 @@ export const SalesListPage: React.FC = () => {
         openReceiveInitially={openPayOnMount}
         openPrintInitially={openPrintOnMount}
         onClose={() => navigate('/sales')}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Sale ${deleteTarget?.id ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete sale <strong>{deleteTarget.id}</strong> ({deleteTarget.customerName})?
+              {deleteTarget.status === 'Posted'
+                ? ' Sold stock quantities, customer Khata balance, and linked payments will be rolled back.'
+                : ' This record will be permanently removed.'}
+            </>
+          ) : null
+        }
       />
     </>
   );

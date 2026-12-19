@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { stockService } from '@/services/stockService';
-import { formatPKR, todayIsoDate } from '@/lib/formatters';
+import { StockMovement } from '@/types/domain';
+import { formatPKR, parseDisplayDateToIso, todayIsoDate } from '@/lib/formatters';
 import { stockAdjustmentSchema } from '@/lib/validators';
 import { downloadCsv } from '@/lib/csvExport';
 import { triggerBrowserPrint } from '@/lib/printUtils';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
 
 export const ProductStockDetailPage: React.FC = () => {
@@ -22,6 +24,13 @@ export const ProductStockDetailPage: React.FC = () => {
   );
   const [moreOpen, setMoreOpen] = useState(false);
   const [adjOpen, setAdjOpen] = useState(false);
+  const [editingAdj, setEditingAdj] = useState<StockMovement | null>(null);
+  const [deleteAdjTarget, setDeleteAdjTarget] = useState<StockMovement | null>(null);
+  const [deletingAdj, setDeletingAdj] = useState(false);
+  const [deleteAdjErr, setDeleteAdjErr] = useState<string | null>(null);
+  const [deleteProductOpen, setDeleteProductOpen] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState(false);
+  const [deleteProductErr, setDeleteProductErr] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
   // Filters & Pagination for Movements
@@ -147,17 +156,28 @@ export const ProductStockDetailPage: React.FC = () => {
       return;
     }
     try {
-      await stockService.adjustStock(
-        product.code,
-        'Reduce Stock (−)',
-        parsed.data.quantity,
-        parsed.data.reason,
-      );
-      await queryClient.invalidateQueries();
-      setAdjOpen(false);
-      showToast('Stock loss / shrinkage write-off applied to ledger!', 'success');
+      if (editingAdj) {
+        await stockService.updateAdjustment(product.code, editingAdj.id, {
+          qty: parsed.data.quantity,
+          reason: parsed.data.reason,
+        });
+        await queryClient.invalidateQueries();
+        setEditingAdj(null);
+        setAdjOpen(false);
+        showToast('Stock adjustment updated and balances recalculated', 'success');
+      } else {
+        await stockService.adjustStock(
+          product.code,
+          'Reduce Stock (−)',
+          parsed.data.quantity,
+          parsed.data.reason,
+        );
+        await queryClient.invalidateQueries();
+        setAdjOpen(false);
+        showToast('Stock loss / shrinkage write-off applied to ledger!', 'success');
+      }
     } catch (err) {
-      setAdjErr(err instanceof Error ? err.message : 'Unable to apply stock reduction');
+      setAdjErr(err instanceof Error ? err.message : 'Unable to save stock adjustment');
     }
   };
 
@@ -254,6 +274,10 @@ export const ProductStockDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setEditingAdj(null);
+                setAdjQty('1');
+                setAdjReason('Damaged / Spoilage');
+                setAdjDate(todayIsoDate());
                 setAdjErr(null);
                 setAdjOpen(true);
               }}
@@ -306,6 +330,18 @@ export const ProductStockDetailPage: React.FC = () => {
                   >
                     <span className="material-symbols-outlined text-[16px]">block</span>
                     <span>{product.status === 'Active' ? 'Mark Inactive' : 'Mark Active'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setDeleteProductErr(null);
+                      setDeleteProductOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span>Delete Product</span>
                   </button>
                 </div>
               )}
@@ -817,17 +853,46 @@ export const ProductStockDetailPage: React.FC = () => {
                         {m.balanceAfter} {product.unit}
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap no-print">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (m.type === 'Purchase') navigate(`/purchases/${m.reference}`);
-                            else if (m.type === 'Sale') navigate(`/sales/${m.reference}`);
-                            else showToast('Manual stock adjustment entry viewed', 'info');
-                          }}
-                          className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
-                        >
-                          View
-                        </button>
+                        {m.type === 'Adjustment' ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAdj(m);
+                                setAdjQty(String(m.qtyOut || m.qtyIn || 1));
+                                setAdjReason(m.partyOrDescription);
+                                setAdjDate(parseDisplayDateToIso(m.date) || todayIsoDate());
+                                setAdjErr(null);
+                                setAdjOpen(true);
+                              }}
+                              className="px-2 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-md cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteAdjErr(null);
+                                setDeleteAdjTarget(m);
+                              }}
+                              className="px-2 py-1 rounded bg-light-surface border border-light-outline text-error-30 hover:bg-error-95 font-label text-label-md cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (m.type === 'Purchase') navigate(`/purchases/${m.reference}`);
+                              else if (m.type === 'Sale') navigate(`/sales/${m.reference}`);
+                              else showToast('Opening stock balance entry', 'info');
+                            }}
+                            className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
+                          >
+                            View
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -890,8 +955,11 @@ export const ProductStockDetailPage: React.FC = () => {
       {/* Stock Adjustment Modal */}
       <Modal
         open={adjOpen}
-        onClose={() => setAdjOpen(false)}
-        title="Stock Adjustment"
+        onClose={() => {
+          setEditingAdj(null);
+          setAdjOpen(false);
+        }}
+        title={editingAdj ? `Edit Adjustment ${editingAdj.reference}` : 'Stock Adjustment'}
         subtitle="Creates a recorded stock movement and audit entry."
         maxWidthClass="max-w-lg"
       >
@@ -970,6 +1038,12 @@ export const ProductStockDetailPage: React.FC = () => {
                 <option value="Damaged / Spoilage">Damaged / Spoilage</option>
                 <option value="Expired Stock">Expired Stock</option>
                 <option value="Sample / Promo">Sample / Promo</option>
+                {![
+                  'Physical Count Correction',
+                  'Damaged / Spoilage',
+                  'Expired Stock',
+                  'Sample / Promo',
+                ].includes(adjReason) && <option value={adjReason}>{adjReason}</option>}
               </select>
             </div>
             <div>
@@ -993,7 +1067,10 @@ export const ProductStockDetailPage: React.FC = () => {
           <footer className="pt-3 border-t border-light-outline flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => setAdjOpen(false)}
+              onClick={() => {
+                setEditingAdj(null);
+                setAdjOpen(false);
+              }}
               className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg cursor-pointer"
             >
               Cancel
@@ -1002,11 +1079,70 @@ export const ProductStockDetailPage: React.FC = () => {
               type="submit"
               className="px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer"
             >
-              Save Adjustment
+              {editingAdj ? 'Update Adjustment' : 'Save Adjustment'}
             </button>
           </footer>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteAdjTarget)}
+        onClose={() => {
+          setDeleteAdjTarget(null);
+          setDeleteAdjErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deleteAdjTarget) return;
+          setDeletingAdj(true);
+          setDeleteAdjErr(null);
+          try {
+            await stockService.deleteAdjustment(product.code, deleteAdjTarget.id);
+            await queryClient.invalidateQueries();
+            setDeleteAdjTarget(null);
+            showToast('Stock adjustment deleted and stock restored', 'success');
+          } catch (err) {
+            setDeleteAdjErr(err instanceof Error ? err.message : 'Unable to delete adjustment');
+          } finally {
+            setDeletingAdj(false);
+          }
+        }}
+        loading={deletingAdj}
+        error={deleteAdjErr}
+        title={`Delete Stock Adjustment ${deleteAdjTarget?.reference ?? ''}`}
+        description="Deleting this write-off will restore the reduced quantity back into available product stock."
+      />
+
+      <ConfirmDeleteModal
+        open={deleteProductOpen}
+        onClose={() => {
+          setDeleteProductOpen(false);
+          setDeleteProductErr(null);
+        }}
+        onConfirm={async () => {
+          setDeletingProduct(true);
+          setDeleteProductErr(null);
+          try {
+            await stockService.deleteProduct(product.code);
+            await queryClient.invalidateQueries();
+            setDeleteProductOpen(false);
+            showToast(`Deleted product ${product.name}`, 'success');
+            navigate('/stock');
+          } catch (err) {
+            setDeleteProductErr(err instanceof Error ? err.message : 'Unable to delete product');
+          } finally {
+            setDeletingProduct(false);
+          }
+        }}
+        loading={deletingProduct}
+        error={deleteProductErr}
+        title={`Delete Product ${product.code}`}
+        description={
+          <>
+            Permanently delete <strong>{product.name}</strong> ({product.code})? Products referenced
+            by purchases or sales cannot be deleted until those transactions are removed.
+          </>
+        }
+      />
     </>
   );
 };

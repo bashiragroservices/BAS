@@ -4,11 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { purchaseService } from '@/services/purchaseService';
 import { KhataLedgerEntry, PaymentMethod } from '@/types/domain';
-import { formatPKR, roundPKR, todayIsoDate } from '@/lib/formatters';
+import { formatPKR, parseDisplayDateToIso, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { paymentSchema, supplierPartySchema } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
+import { EditPaymentModal, EditablePayment } from '@/components/ui/EditPaymentModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { A4SupplierKhataStatement } from '@/components/print/A4SupplierKhataStatement';
@@ -45,6 +47,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
   const { user } = useAuth();
 
   const openPayOnMount = Boolean((location.state as { openPay?: boolean } | null)?.openPay);
+  const openEditOnMount = Boolean((location.state as { openEdit?: boolean } | null)?.openEdit);
 
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -71,9 +74,17 @@ export const SupplierKhataDetailPage: React.FC = () => {
   const [editContact, setEditContact] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
+  const [editOpening, setEditOpening] = useState('0');
   const [editStatus, setEditStatus] = useState<'Active' | 'Inactive'>('Active');
   const [editNotes, setEditNotes] = useState('');
   const [editErr, setEditErr] = useState<string | null>(null);
+  const [deleteSupOpen, setDeleteSupOpen] = useState(false);
+  const [deletingSup, setDeletingSup] = useState(false);
+  const [deleteSupErr, setDeleteSupErr] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<EditablePayment | null>(null);
+  const [deletePaymentRef, setDeletePaymentRef] = useState<string | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
+  const [deletePaymentErr, setDeletePaymentErr] = useState<string | null>(null);
 
   const [payAmt, setPayAmt] = useState('');
   const [payDate, setPayDate] = useState(() => todayIsoDate());
@@ -188,12 +199,27 @@ export const SupplierKhataDetailPage: React.FC = () => {
     setEditContact(supplier.contactPerson || '');
     setEditPhone(supplier.phone);
     setEditAddress(supplier.address || '');
+    setEditOpening(String(supplier.openingBalance));
     setEditStatus(supplier.status);
     setEditNotes(supplier.notes || '');
     setEditErr(null);
     setMoreOpen(false);
     setEditOpen(true);
   };
+
+  useEffect(() => {
+    if (openEditOnMount && supplier) {
+      setEditName(supplier.name);
+      setEditContact(supplier.contactPerson || '');
+      setEditPhone(supplier.phone);
+      setEditAddress(supplier.address || '');
+      setEditOpening(String(supplier.openingBalance));
+      setEditStatus(supplier.status);
+      setEditNotes(supplier.notes || '');
+      setEditErr(null);
+      setEditOpen(true);
+    }
+  }, [openEditOnMount, supplier]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,7 +229,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
       contactPerson: editContact,
       phone: editPhone,
       address: editAddress,
-      openingBalance: supplier.openingBalance,
+      openingBalance: editOpening,
       status: editStatus,
       notes: editNotes,
     });
@@ -217,6 +243,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
         contactPerson: parsed.data.contactPerson,
         phone: parsed.data.phone,
         address: parsed.data.address,
+        openingBalance: parsed.data.openingBalance,
         status: parsed.data.status,
         notes: parsed.data.notes,
       });
@@ -370,6 +397,18 @@ export const SupplierKhataDetailPage: React.FC = () => {
                     <span>
                       {supplier.status === 'Active' ? 'Deactivate Supplier' : 'Activate Supplier'}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setDeleteSupErr(null);
+                      setDeleteSupOpen(true);
+                    }}
+                    className="w-full px-4 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span>Delete Supplier</span>
                   </button>
                 </div>
               )}
@@ -1028,21 +1067,39 @@ export const SupplierKhataDetailPage: React.FC = () => {
               </select>
             </div>
           </div>
-          <div>
-            <label
-              htmlFor="edit-sup-addr"
-              className="block font-label text-label-lg text-light-on-surface mb-1.5"
-            >
-              City / Mandi Address <span className="text-error-30">*</span>
-            </label>
-            <input
-              id="edit-sup-addr"
-              type="text"
-              required
-              value={editAddress}
-              onChange={(e) => setEditAddress(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="edit-sup-addr"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                City / Mandi Address <span className="text-error-30">*</span>
+              </label>
+              <input
+                id="edit-sup-addr"
+                type="text"
+                required
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="edit-sup-opening"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Opening Payable Balance (PKR)
+              </label>
+              <input
+                id="edit-sup-opening"
+                type="number"
+                min={0}
+                value={editOpening}
+                onChange={(e) => setEditOpening(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+            </div>
           </div>
           <div>
             <label
@@ -1120,7 +1177,53 @@ export const SupplierKhataDetailPage: React.FC = () => {
                   : formatPKR(selectedTx.credit)}
               </span>
             </div>
-            <div className="pt-3 flex justify-end">
+            <div className="pt-3 flex flex-wrap items-center justify-end gap-2">
+              {selectedTx.reference.startsWith('PUR-') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ref = selectedTx.reference;
+                    setSelectedTx(null);
+                    navigate(`/purchases/${ref}`);
+                  }}
+                  className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-primary font-label text-label-lg hover:bg-primary-99 cursor-pointer"
+                >
+                  Open Purchase
+                </button>
+              )}
+              {(selectedTx.type === 'Payment' || selectedTx.reference.startsWith('PAY-')) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tx = selectedTx;
+                      setSelectedTx(null);
+                      setEditingPayment({
+                        id: tx.reference,
+                        date: parseDisplayDateToIso(tx.date) || todayIsoDate(),
+                        amount: tx.debit || tx.credit,
+                        method: (tx.method as PaymentMethod) || 'Cash',
+                        reference: tx.reference,
+                      });
+                    }}
+                    className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-lg hover:bg-light-surface-variant cursor-pointer"
+                  >
+                    Edit Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ref = selectedTx.reference;
+                      setSelectedTx(null);
+                      setDeletePaymentErr(null);
+                      setDeletePaymentRef(ref);
+                    }}
+                    className="px-4 py-2 rounded bg-light-surface border border-light-outline text-error-30 font-label text-label-lg hover:bg-error-95 cursor-pointer"
+                  >
+                    Delete Payment
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedTx(null)}
@@ -1149,6 +1252,79 @@ export const SupplierKhataDetailPage: React.FC = () => {
           generatedBy={user?.name}
         />
       </PrintPreviewModal>
+
+      <ConfirmDeleteModal
+        open={deleteSupOpen}
+        onClose={() => {
+          setDeleteSupOpen(false);
+          setDeleteSupErr(null);
+        }}
+        onConfirm={async () => {
+          setDeletingSup(true);
+          setDeleteSupErr(null);
+          try {
+            await khataService.deleteSupplier(supplier.code);
+            await queryClient.invalidateQueries();
+            setDeleteSupOpen(false);
+            showToast(`Deleted supplier ${supplier.name}`, 'success');
+            navigate('/suppliers-khata');
+          } catch (err) {
+            setDeleteSupErr(err instanceof Error ? err.message : 'Unable to delete supplier');
+          } finally {
+            setDeletingSup(false);
+          }
+        }}
+        loading={deletingSup}
+        error={deleteSupErr}
+        title={`Delete Supplier ${supplier.code}`}
+        description={
+          <>
+            Permanently delete <strong>{supplier.name}</strong> ({supplier.code})? Suppliers with
+            existing purchases or payment records cannot be deleted until those transactions are
+            removed.
+          </>
+        }
+      />
+
+      <EditPaymentModal
+        open={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title={`Edit Payment ${editingPayment?.id ?? ''}`}
+        payment={editingPayment}
+        onSave={async (payload) => {
+          if (!editingPayment) return;
+          await khataService.updateSupplierPayment(supplier.code, editingPayment.id, payload);
+          await queryClient.invalidateQueries();
+          showToast('Supplier payment updated and Khata recalculated', 'success');
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePaymentRef)}
+        onClose={() => {
+          setDeletePaymentRef(null);
+          setDeletePaymentErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deletePaymentRef) return;
+          setDeletingPayment(true);
+          setDeletePaymentErr(null);
+          try {
+            await khataService.deleteSupplierPayment(supplier.code, deletePaymentRef);
+            await queryClient.invalidateQueries();
+            setDeletePaymentRef(null);
+            showToast('Supplier payment deleted and balances recalculated', 'success');
+          } catch (err) {
+            setDeletePaymentErr(err instanceof Error ? err.message : 'Unable to delete payment');
+          } finally {
+            setDeletingPayment(false);
+          }
+        }}
+        loading={deletingPayment}
+        error={deletePaymentErr}
+        title={`Delete Payment ${deletePaymentRef ?? ''}`}
+        description="Deleting this payment will reverse its deduction from the supplier Khata balance and any linked purchase."
+      />
     </>
   );
 };

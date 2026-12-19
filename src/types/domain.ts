@@ -75,6 +75,7 @@ export interface SaleRecord {
   id: string; // e.g. INV-0085
   date: string;
   isoDate: string;
+  isWalkIn?: boolean;
   customerCode: string;
   customerName: string;
   customerPhone: string;
@@ -82,7 +83,9 @@ export interface SaleRecord {
   items: SaleItem[];
   subtotal: number;
   discount: number;
+  shippingFee?: number;
   totalAmount: number;
+  advanceApplied?: number;
   receivedAmount: number;
   status: DocumentStatus;
   dispatchRef?: string;
@@ -174,6 +177,7 @@ export interface KhataLedgerEntry {
   partyType: 'customer' | 'supplier' | 'farmer';
   date: string;
   reference: string;
+  type?: 'Opening' | 'Purchase' | 'Sale' | 'Payment' | 'Reversal' | 'Adjustment';
   division?: Division;
   description: string;
   deductions?: number;
@@ -244,6 +248,7 @@ export interface AaratSale {
   id: string; // AAR-0018
   date: string;
   isoDate: string;
+  isWalkIn?: boolean;
   customerCode: string;
   customerName: string;
   customerPhone: string;
@@ -254,7 +259,9 @@ export interface AaratSale {
   qtyInMann: number;
   ratePerUnit: number;
   discount: number;
+  shippingFee?: number;
   totalAmount: number;
+  advanceApplied?: number;
   receivedAmount: number;
   status: DocumentStatus;
   dispatchRef?: string;

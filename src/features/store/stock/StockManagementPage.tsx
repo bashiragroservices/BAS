@@ -1,14 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { stockService } from '@/services/stockService';
 import { formatPKR } from '@/lib/formatters';
 import { Product, StockStatus } from '@/types/domain';
+import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
 
 export const StockManagementPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
@@ -17,6 +21,25 @@ export const StockManagementPage: React.FC = () => {
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await stockService.deleteProduct(deleteTarget.code);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted product ${deleteTarget.name}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Unable to delete product');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: products = [] } = useQuery({
     queryKey: ['products'],
@@ -420,6 +443,15 @@ export const StockManagementPage: React.FC = () => {
                             label: 'Edit Product',
                             onClick: () => navigate(`/stock/${p.code}/edit`),
                           },
+                          {
+                            icon: 'delete',
+                            label: 'Delete Product',
+                            danger: true,
+                            onClick: () => {
+                              setDeleteErr(null);
+                              setDeleteTarget(p);
+                            },
+                          },
                         ]}
                       />
                     </td>
@@ -439,6 +471,27 @@ export const StockManagementPage: React.FC = () => {
           itemLabel="products"
         />
       </section>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Product ${deleteTarget?.code ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code})? Products
+              referenced by existing purchases or sales cannot be deleted until those transactions are
+              removed.
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { supplierPartySchema } from '@/lib/validators';
+import { Supplier } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
 import { Modal } from '@/components/ui/Modal';
@@ -31,6 +33,25 @@ export const SuppliersKhataPage: React.FC = () => {
   const [newStatus, setNewStatus] = useState<'Active' | 'Inactive'>('Active');
   const [newNotes, setNewNotes] = useState('');
   const [addErr, setAddErr] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Supplier | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await khataService.deleteSupplier(deleteTarget.code);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted supplier ${deleteTarget.name}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Unable to delete supplier');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers'],
@@ -399,6 +420,12 @@ export const SuppliersKhataPage: React.FC = () => {
                             onClick: () => navigate(`/suppliers-khata/${s.code}`),
                           },
                           {
+                            icon: 'edit',
+                            label: 'Edit Supplier',
+                            onClick: () =>
+                              navigate(`/suppliers-khata/${s.code}`, { state: { openEdit: true } }),
+                          },
+                          {
                             icon: 'payments',
                             label: 'Make Payment',
                             onClick: () =>
@@ -408,6 +435,15 @@ export const SuppliersKhataPage: React.FC = () => {
                             icon: 'shopping_bag',
                             label: 'View Purchases',
                             onClick: () => navigate('/purchases'),
+                          },
+                          {
+                            icon: 'delete',
+                            label: 'Delete Supplier',
+                            danger: true,
+                            onClick: () => {
+                              setDeleteErr(null);
+                              setDeleteTarget(s);
+                            },
                           },
                         ]}
                       />
@@ -596,6 +632,27 @@ export const SuppliersKhataPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Supplier ${deleteTarget?.code ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code})?
+              Suppliers with existing purchase bills or payment records cannot be deleted until those
+              transactions are removed.
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

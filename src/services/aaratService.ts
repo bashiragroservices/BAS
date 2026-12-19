@@ -223,4 +223,86 @@ export const aaratService = {
     }
     mockStore.reverseAaratSale(saleId);
   },
+
+  async deleteFarmer(farmerCode: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/farmers/${farmerCode}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
+
+  async updateFarmerPayment(
+    farmerCode: string,
+    paymentNo: string,
+    payload: { amount: number; date: string; method: PaymentMethod; reference: string; notes?: string },
+  ): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/farmers/${farmerCode}/payments/${paymentNo}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      return;
+    }
+    throw new Error('Editing payments is only supported when connected to the backend API.');
+  },
+
+  async deleteFarmerPayment(farmerCode: string, paymentNo: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/farmers/${farmerCode}/payments/${paymentNo}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
+    throw new Error('Deleting payments is only supported when connected to the backend API.');
+  },
+
+  async deletePurchase(purchaseId: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/purchases/${purchaseId}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
+
+  async deleteCommodity(commodityCode: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/commodities/${commodityCode}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
+
+  async updateCommodityAdjustment(
+    commodityCode: string,
+    movementNo: string,
+    payload: { qtyMann: number; reason: string },
+  ): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/commodities/${commodityCode}/movements/${movementNo}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      return;
+    }
+    throw new Error('Editing adjustments is only supported when connected to the backend API.');
+  },
+
+  async deleteCommodityAdjustment(commodityCode: string, movementNo: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/commodities/${commodityCode}/movements/${movementNo}`, {
+        method: 'DELETE',
+      });
+      return;
+    }
+    throw new Error('Deleting adjustments is only supported when connected to the backend API.');
+  },
+
+  async deleteSale(saleId: string): Promise<void> {
+    if (!USE_MOCK_ADAPTER) {
+      await httpClient.request(`/aarat/sales/${saleId}`, { method: 'DELETE' });
+      return;
+    }
+    throw new Error('Delete is only supported when connected to the backend API.');
+  },
 };

@@ -1,14 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { purchaseService } from '@/services/purchaseService';
 import { formatPKR } from '@/lib/formatters';
 import { PurchaseRecord } from '@/types/domain';
+import { useToast } from '@/contexts/ToastContext';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
 
 export const PurchasesListPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
   const [search, setSearch] = useState('');
   const [dateRange, setDateRange] = useState('month');
   const [supplierFilter, setSupplierFilter] = useState('all');
@@ -17,6 +21,25 @@ export const PurchasesListPage: React.FC = () => {
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await purchaseService.remove(deleteTarget.id);
+      await queryClient.invalidateQueries();
+      showToast(`Deleted purchase ${deleteTarget.id}`, 'success');
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteErr(err instanceof Error ? err.message : 'Failed to delete purchase');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: purchases = [] } = useQuery({
     queryKey: ['purchases'],
@@ -439,11 +462,11 @@ export const PurchasesListPage: React.FC = () => {
                             label: 'View Purchase Details',
                             onClick: () => navigate(`/purchases/${p.id}`),
                           },
-                          ...(p.status === 'Draft'
+                          ...(p.status !== 'Reversed'
                             ? [
                                 {
                                   icon: 'edit',
-                                  label: 'Edit Draft Purchase',
+                                  label: p.status === 'Draft' ? 'Edit Draft Purchase' : 'Edit Purchase',
                                   onClick: () => navigate(`/purchases/${p.id}/edit`),
                                 },
                               ]
@@ -462,6 +485,15 @@ export const PurchasesListPage: React.FC = () => {
                             icon: 'menu_book',
                             label: 'View Supplier Khata',
                             onClick: () => navigate(`/suppliers-khata/${p.supplierCode}`),
+                          },
+                          {
+                            icon: 'delete',
+                            label: 'Delete Purchase',
+                            danger: true,
+                            onClick: () => {
+                              setDeleteErr(null);
+                              setDeleteTarget(p);
+                            },
                           },
                         ]}
                       />
@@ -482,6 +514,28 @@ export const PurchasesListPage: React.FC = () => {
           itemLabel="purchases"
         />
       </section>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteErr(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        error={deleteErr}
+        title={`Delete Purchase ${deleteTarget?.id ?? ''}`}
+        description={
+          deleteTarget ? (
+            <>
+              Permanently delete purchase <strong>{deleteTarget.id}</strong> ({deleteTarget.supplierName})?
+              {deleteTarget.status === 'Posted'
+                ? ' Purchased stock quantities, weighted average costs, supplier Khata balance, and linked payments will be rolled back.'
+                : ' This record will be removed permanently.'}
+            </>
+          ) : null
+        }
+      />
     </>
   );
 };

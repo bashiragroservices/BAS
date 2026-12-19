@@ -10,6 +10,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Drawer } from '@/components/ui/Drawer';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
+import { EditPaymentModal, EditablePayment } from '@/components/ui/EditPaymentModal';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { ThermalAaratSaleReceipt } from '@/components/print/ThermalAaratSaleReceipt';
 
@@ -35,6 +37,13 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
   const [payOpen, setPayOpen] = useState(false);
   const [reverseOpen, setReverseOpen] = useState(false);
   const [receiptPrintOpen, setReceiptPrintOpen] = useState(false);
+  const [deleteSaleOpen, setDeleteSaleOpen] = useState(false);
+  const [deletingSale, setDeletingSale] = useState(false);
+  const [deleteSaleErr, setDeleteSaleErr] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<EditablePayment | null>(null);
+  const [deletePaymentTarget, setDeletePaymentTarget] = useState<string | null>(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
+  const [deletePaymentErr, setDeletePaymentErr] = useState<string | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
   const [payAmt, setPayAmt] = useState('');
@@ -86,7 +95,8 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
   const remaining = Math.max(0, sale.totalAmount - sale.receivedAmount);
   const payStatus =
     sale.receivedAmount === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
-  const grossSub = sale.totalAmount + sale.discount;
+  const shippingFee = sale.shippingFee ?? 0;
+  const grossSub = Math.max(0, sale.totalAmount + sale.discount - shippingFee);
   const kgOut = Math.round(sale.qtyInMann * 40);
 
   const handlePaySubmit = async (e: React.FormEvent) => {
@@ -199,13 +209,16 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
                 </span>
                 <span>Print Receipt</span>
               </button>
-              <Link
-                to={`/aarat/sales/${sale.id}/edit`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md"
-              >
-                <span className="material-symbols-outlined text-[16px]">edit</span>
-                <span>Edit</span>
-              </Link>
+              {sale.status !== 'Reversed' && (
+                <Link
+                  to={`/aarat/sales/${sale.id}/edit`}
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md"
+                >
+                  <span className="material-symbols-outlined text-[16px]">edit</span>
+                  <span>Edit</span>
+                </Link>
+              )}
               <div ref={moreRef} className="relative">
                 <button
                   type="button"
@@ -230,19 +243,21 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
                       </span>
                       <span>Download Receipt PDF</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        navigate(`/customers-khata/${sale.customerCode}`);
-                      }}
-                      className="w-full px-3.5 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2 cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant">
-                        groups
-                      </span>
-                      <span>View Customer Khata</span>
-                    </button>
+                    {!(sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          navigate(`/customers-khata/${sale.customerCode}`);
+                        }}
+                        className="w-full px-3.5 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant">
+                          groups
+                        </span>
+                        <span>View Customer Khata</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -272,6 +287,19 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
                         </button>
                       </>
                     )}
+                    <div className="my-1 border-t border-light-outline" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setDeleteSaleErr(null);
+                        setDeleteSaleOpen(true);
+                      }}
+                      className="w-full px-3.5 py-2 text-left font-body text-body-sm text-error-30 hover:bg-error-95 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">delete</span>
+                      <span>Delete Aarat Sale</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -353,16 +381,22 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
               {sale.customerName}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              {sale.customerPhone}
+              {sale.customerPhone || '—'}
             </span>
           </div>
-          <Link
-            to={`/customers-khata/${sale.customerCode}`}
-            onClick={onClose}
-            className="px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md"
-          >
-            View Customer Khata
-          </Link>
+          {sale.isWalkIn || sale.customerCode === 'WALK-IN' ? (
+            <span className="px-3 py-1 rounded bg-light-surface border border-light-outline text-light-on-surface-variant font-label text-label-md">
+              Walk-in (Cash Sale)
+            </span>
+          ) : (
+            <Link
+              to={`/customers-khata/${sale.customerCode}`}
+              onClick={onClose}
+              className="px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md"
+            >
+              View Customer Khata
+            </Link>
+          )}
         </section>
 
         {/* Dispatched Commodity Items */}
@@ -423,12 +457,24 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
           </div>
           <div className="flex justify-between text-light-on-surface-variant">
             <span>Approved Deduction / Discount</span>
-            <span className="tabular-nums">{formatPKR(sale.discount)}</span>
+            <span className="tabular-nums">- {formatPKR(sale.discount)}</span>
           </div>
+          {shippingFee > 0 && (
+            <div className="flex justify-between text-light-on-surface-variant">
+              <span>Shipping Fee</span>
+              <span className="tabular-nums">+ {formatPKR(shippingFee)}</span>
+            </div>
+          )}
           <div className="pt-2 border-t border-light-outline flex justify-between font-headline text-headline-sm text-light-on-surface">
             <span>Net Sale Total</span>
             <span className="tabular-nums">{formatPKR(sale.totalAmount)}</span>
           </div>
+          {(sale.advanceApplied ?? 0) > 0 && (
+            <div className="flex justify-between text-agriculture-green font-label text-label-md">
+              <span>Advance Credit Deducted</span>
+              <span className="tabular-nums">{formatPKR(sale.advanceApplied ?? 0)}</span>
+            </div>
+          )}
         </section>
 
         {/* Payment History */}
@@ -470,9 +516,43 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
                       {p.date}
                     </span>
                   </div>
-                  <span className="font-headline text-headline-sm text-light-on-secondary-container tabular-nums">
-                    {formatPKR(p.amount)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-headline text-headline-sm text-light-on-secondary-container tabular-nums">
+                      {formatPKR(p.amount)}
+                    </span>
+                    {!(sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
+                      <div className="inline-flex items-center gap-1 no-print">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingPayment({
+                              id: p.id,
+                              date: p.date,
+                              amount: p.amount,
+                              method: p.method,
+                              reference: p.reference,
+                              notes: p.notes,
+                            })
+                          }
+                          aria-label={`Edit payment ${p.id}`}
+                          className="p-1 rounded text-light-on-surface-variant hover:text-light-primary hover:bg-primary-99 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeletePaymentErr(null);
+                            setDeletePaymentTarget(p.id);
+                          }}
+                          aria-label={`Delete payment ${p.id}`}
+                          className="p-1 rounded text-light-on-surface-variant hover:text-error-30 hover:bg-error-95 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">delete</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -497,14 +577,18 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
             >
               View Commodity Stock Movement
             </Link>
-            <span className="text-light-outline-strong">•</span>
-            <Link
-              to={`/customers-khata/${sale.customerCode}`}
-              onClick={onClose}
-              className="font-label text-label-md text-light-primary hover:underline"
-            >
-              View Customer Ledger Entry
-            </Link>
+            {!(sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
+              <>
+                <span className="text-light-outline-strong">•</span>
+                <Link
+                  to={`/customers-khata/${sale.customerCode}`}
+                  onClick={onClose}
+                  className="font-label text-label-md text-light-primary hover:underline"
+                >
+                  View Customer Ledger Entry
+                </Link>
+              </>
+            )}
           </div>
         </section>
       </Drawer>
@@ -663,6 +747,80 @@ export const AaratSaleDetailsDrawer: React.FC<AaratSaleDetailsDrawerProps> = ({
           recordedBy={user?.name}
         />
       </PrintPreviewModal>
+
+      <ConfirmDeleteModal
+        open={deleteSaleOpen}
+        onClose={() => {
+          setDeleteSaleOpen(false);
+          setDeleteSaleErr(null);
+        }}
+        onConfirm={async () => {
+          setDeletingSale(true);
+          setDeleteSaleErr(null);
+          try {
+            await aaratService.deleteSale(sale.id);
+            await queryClient.invalidateQueries();
+            setDeleteSaleOpen(false);
+            showToast(`Deleted Aarat sale ${sale.id}`, 'success');
+            onClose();
+          } catch (err) {
+            setDeleteSaleErr(err instanceof Error ? err.message : 'Unable to delete Aarat sale');
+          } finally {
+            setDeletingSale(false);
+          }
+        }}
+        loading={deletingSale}
+        error={deleteSaleErr}
+        title={`Delete Aarat Sale ${sale.id}`}
+        description={
+          <>
+            Permanently delete Aarat sale <strong>{sale.id}</strong> ({sale.customerName})?
+            {sale.status === 'Posted'
+              ? ' Dispatched commodity stock, customer Khata balance, and linked payments will be rolled back.'
+              : ' This record will be permanently removed.'}
+          </>
+        }
+      />
+
+      <EditPaymentModal
+        open={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title={`Edit Payment ${editingPayment?.id ?? ''}`}
+        payment={editingPayment}
+        onSave={async (payload) => {
+          if (!editingPayment) return;
+          await khataService.updateCustomerPayment(sale.customerCode, editingPayment.id, payload);
+          await queryClient.invalidateQueries();
+          showToast('Customer payment updated', 'success');
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePaymentTarget)}
+        onClose={() => {
+          setDeletePaymentTarget(null);
+          setDeletePaymentErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deletePaymentTarget) return;
+          setDeletingPayment(true);
+          setDeletePaymentErr(null);
+          try {
+            await khataService.deleteCustomerPayment(sale.customerCode, deletePaymentTarget);
+            await queryClient.invalidateQueries();
+            setDeletePaymentTarget(null);
+            showToast('Payment deleted and balances updated', 'success');
+          } catch (err) {
+            setDeletePaymentErr(err instanceof Error ? err.message : 'Unable to delete payment');
+          } finally {
+            setDeletingPayment(false);
+          }
+        }}
+        loading={deletingPayment}
+        error={deletePaymentErr}
+        title={`Delete Payment ${deletePaymentTarget ?? ''}`}
+        description="Deleting this payment will reverse its credit from the Aarat sale and customer Khata balance."
+      />
     </>
   );
 };
