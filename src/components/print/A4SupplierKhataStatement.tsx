@@ -132,9 +132,17 @@ export const A4SupplierKhataStatement: React.FC<A4SupplierKhataStatementProps> =
             </span>
           </div>
           <div className="rounded border border-harvest-amber/70 bg-tertiary-95/40 p-3.5 flex flex-col gap-1">
-            <span className="font-label text-label-sm text-light-on-surface">Closing Payable</span>
-            <span className="font-metric text-metric-md text-tertiary-40 tabular-nums">
-              PKR {formatNumber(supplier.currentBalance)}
+            <span className="font-label text-label-sm text-light-on-surface">
+              {supplier.currentBalance < 0 ? 'Closing Advance Credit' : 'Closing Payable'}
+            </span>
+            <span
+              className={`font-metric text-metric-md tabular-nums ${
+                supplier.currentBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+              }`}
+            >
+              {supplier.currentBalance < 0
+                ? `PKR ${formatNumber(Math.abs(supplier.currentBalance))} Adv.`
+                : `PKR ${formatNumber(supplier.currentBalance)}`}
             </span>
           </div>
         </section>
@@ -197,7 +205,9 @@ export const A4SupplierKhataStatement: React.FC<A4SupplierKhataStatementProps> =
                       {entry.credit > 0 ? `PKR ${formatNumber(entry.credit)}` : '—'}
                     </td>
                     <td className="pl-2 pr-3 py-3 text-right font-headline text-label-md text-light-on-surface tabular-nums whitespace-nowrap">
-                      PKR {formatNumber(entry.runningBalance)}
+                      {entry.runningBalance < 0
+                        ? `PKR ${formatNumber(Math.abs(entry.runningBalance))} Adv.`
+                        : `PKR ${formatNumber(entry.runningBalance)}`}
                     </td>
                   </tr>
                 ))
@@ -215,7 +225,9 @@ export const A4SupplierKhataStatement: React.FC<A4SupplierKhataStatementProps> =
                   PKR {formatNumber(totalCredit)}
                 </td>
                 <td className="pl-2 pr-3 py-3 text-right font-headline text-label-lg text-light-on-surface tabular-nums whitespace-nowrap">
-                  PKR {formatNumber(supplier.currentBalance)}
+                  {supplier.currentBalance < 0
+                    ? `PKR ${formatNumber(Math.abs(supplier.currentBalance))} Adv.`
+                    : `PKR ${formatNumber(supplier.currentBalance)}`}
                 </td>
               </tr>
             </tfoot>

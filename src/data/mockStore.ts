@@ -2011,30 +2011,35 @@ class MockStore {
     name: string;
     phone: string;
     address: string;
+    openingBalanceType?: 'opening' | 'advance';
     openingBalance: number;
     openingAaratBalance?: number;
     openingDate?: string;
+    advancePaymentMethod?: PaymentMethod;
     status: 'Active' | 'Inactive';
     notes?: string;
   }): Customer {
     const code = `CUS-00${this.db.customers.length + 1}`;
+    const isAdvance = payload.openingBalanceType === 'advance';
+    const storeAmt = roundPKR(payload.openingBalance);
+    const aaratAmt = roundPKR(payload.openingAaratBalance ?? 0);
     const c: Customer = {
       code,
       initials: makeInitials(payload.name),
       name: payload.name,
       phone: payload.phone,
       address: payload.address,
-      openingStoreBalance: roundPKR(payload.openingBalance),
-      openingAaratBalance: roundPKR(payload.openingAaratBalance ?? 0),
-      storeBalance: roundPKR(payload.openingBalance),
-      aaratBalance: roundPKR(payload.openingAaratBalance ?? 0),
+      openingStoreBalance: isAdvance ? 0 : storeAmt,
+      openingAaratBalance: isAdvance ? 0 : aaratAmt,
+      storeBalance: isAdvance ? -storeAmt : storeAmt,
+      aaratBalance: isAdvance ? -aaratAmt : aaratAmt,
       lastTx: payload.openingDate || todayFormatted().display,
       isoDate: payload.openingDate || todayFormatted().iso,
       status: payload.status,
       notes: payload.notes,
     };
     this.db.customers = [c, ...this.db.customers];
-    if (c.storeBalance > 0) {
+    if (storeAmt > 0) {
       this.db.khataEntries.push({
         id: `KE-${Date.now()}`,
         partyCode: c.code,
@@ -2042,10 +2047,11 @@ class MockStore {
         date: todayFormatted().display,
         reference: `OPEN-${c.code}`,
         division: 'Agriculture Store',
-        description: 'Opening Receivable Balance',
-        debit: c.storeBalance,
-        credit: 0,
+        description: isAdvance ? 'Initial Customer Advance Payment' : 'Opening Receivable Balance',
+        debit: isAdvance ? 0 : storeAmt,
+        credit: isAdvance ? storeAmt : 0,
         runningBalance: c.storeBalance,
+        ...(isAdvance && payload.advancePaymentMethod ? { method: payload.advancePaymentMethod } : {}),
         recordedBy: 'Hamid Mahmood',
       });
     }
@@ -2118,12 +2124,16 @@ class MockStore {
     contactPerson?: string;
     phone: string;
     address: string;
+    openingBalanceType?: 'payable' | 'advance';
     openingBalance: number;
     openingDate?: string;
+    advancePaymentMethod?: PaymentMethod;
     status: 'Active' | 'Inactive';
     notes?: string;
   }): Supplier {
     const code = `SUP-00${this.db.suppliers.length + 1}`;
+    const isAdvance = payload.openingBalanceType === 'advance';
+    const amt = roundPKR(payload.openingBalance);
     const s: Supplier = {
       code,
       initials: makeInitials(payload.name),
@@ -2131,8 +2141,8 @@ class MockStore {
       contactPerson: payload.contactPerson,
       phone: payload.phone,
       address: payload.address,
-      openingBalance: roundPKR(payload.openingBalance),
-      currentBalance: roundPKR(payload.openingBalance),
+      openingBalance: isAdvance ? 0 : amt,
+      currentBalance: isAdvance ? -amt : amt,
       lastTx: payload.openingDate || todayFormatted().display,
       isoDate: payload.openingDate || todayFormatted().iso,
       status: payload.status,

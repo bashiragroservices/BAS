@@ -11,6 +11,16 @@ export interface HttpClientConfig {
   onUnauthorized?: () => void;
 }
 
+export class HttpError extends Error {
+  public readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
 function parseErrorMessage(rawText: string, status: number): string {
   if (!rawText) {
     return `Request failed (${status})`;
@@ -31,6 +41,7 @@ class HttpClient {
   private accessToken: string | null = null;
   private onUnauthorized?: () => void;
   private refreshInFlight: Promise<string | null> | null = null;
+  private unauthorizedDispatched = false;
 
   constructor(config: HttpClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
@@ -39,6 +50,9 @@ class HttpClient {
 
   public setAccessToken(token: string | null): void {
     this.accessToken = token;
+    if (token) {
+      this.unauthorizedDispatched = false;
+    }
   }
 
   public setUnauthorizedHandler(handler: () => void): void {
@@ -61,7 +75,7 @@ class HttpClient {
         }
         const data = (await refreshRes.json()) as { accessToken?: string };
         const nextToken = data.accessToken ?? null;
-        this.accessToken = nextToken;
+        this.setAccessToken(nextToken);
         return nextToken;
       } catch {
         return null;
@@ -119,15 +133,16 @@ class HttpClient {
       const rawText = await res.text().catch(() => '');
       const errMsg = parseErrorMessage(rawText, res.status);
       this.accessToken = null;
-      if (!isAuthLifecycleEndpoint) {
+      if (!isAuthLifecycleEndpoint && !this.unauthorizedDispatched) {
+        this.unauthorizedDispatched = true;
         this.onUnauthorized?.();
       }
-      throw new Error(errMsg || 'Session expired. Please sign in again.');
+      throw new HttpError(errMsg || 'Session expired. Please sign in again.', 401);
     }
 
     if (!res.ok) {
       const rawText = await res.text().catch(() => '');
-      throw new Error(parseErrorMessage(rawText, res.status));
+      throw new HttpError(parseErrorMessage(rawText, res.status), res.status);
     }
 
     if (res.status === 204) return undefined as T;

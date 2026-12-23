@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { supplierPartySchema } from '@/lib/validators';
-import { Supplier } from '@/types/domain';
+import { PaymentMethod, Supplier } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
@@ -17,7 +17,9 @@ export const SuppliersKhataPage: React.FC = () => {
   const { showToast } = useToast();
 
   const [search, setSearch] = useState('');
-  const [balanceFilter, setBalanceFilter] = useState<'all' | 'outstanding' | 'zero'>('all');
+  const [balanceFilter, setBalanceFilter] = useState<'all' | 'outstanding' | 'advance' | 'zero'>(
+    'all',
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive'>('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -28,8 +30,10 @@ export const SuppliersKhataPage: React.FC = () => {
   const [newContactPerson, setNewContactPerson] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newAddress, setNewAddress] = useState('');
+  const [newBalanceType, setNewBalanceType] = useState<'payable' | 'advance'>('payable');
   const [newOpening, setNewOpening] = useState('0');
   const [newOpeningDate, setNewOpeningDate] = useState(() => todayIsoDate());
+  const [newAdvMethod, setNewAdvMethod] = useState<PaymentMethod>('Cash');
   const [newStatus, setNewStatus] = useState<'Active' | 'Inactive'>('Active');
   const [newNotes, setNewNotes] = useState('');
   const [addErr, setAddErr] = useState<string | null>(null);
@@ -59,10 +63,11 @@ export const SuppliersKhataPage: React.FC = () => {
   });
 
   const summary = useMemo(() => {
-    const totalPayables = suppliers.reduce((s, sup) => s + sup.currentBalance, 0);
+    const totalPayables = suppliers.reduce((s, sup) => s + Math.max(0, sup.currentBalance), 0);
+    const totalAdvances = suppliers.reduce((s, sup) => s + Math.max(0, -sup.currentBalance), 0);
     const withBalance = suppliers.filter((s) => s.currentBalance > 0).length;
     const settled = suppliers.filter((s) => s.currentBalance === 0).length;
-    return { total: suppliers.length, totalPayables, withBalance, settled };
+    return { total: suppliers.length, totalPayables, totalAdvances, withBalance, settled };
   }, [suppliers]);
 
   const filtered = useMemo(() => {
@@ -75,7 +80,11 @@ export const SuppliersKhataPage: React.FC = () => {
         s.code.toLowerCase().includes(q);
       const okBal =
         balanceFilter === 'all' ||
-        (balanceFilter === 'outstanding' ? s.currentBalance > 0 : s.currentBalance === 0);
+        (balanceFilter === 'outstanding'
+          ? s.currentBalance > 0
+          : balanceFilter === 'advance'
+            ? s.currentBalance < 0
+            : s.currentBalance === 0);
       const okSt = statusFilter === 'all' || s.status === statusFilter;
       const okDt = !dateFilter || s.isoDate === dateFilter;
       return okQ && okBal && okSt && okDt;
@@ -106,8 +115,12 @@ export const SuppliersKhataPage: React.FC = () => {
         ...(parsed.data.contactPerson ? { contactPerson: parsed.data.contactPerson } : {}),
         phone: parsed.data.phone,
         address: parsed.data.address,
+        openingBalanceType: newBalanceType,
         openingBalance: parsed.data.openingBalance,
         ...(parsed.data.openingBalance > 0 ? { openingDate: newOpeningDate } : {}),
+        ...(newBalanceType === 'advance' && parsed.data.openingBalance > 0
+          ? { advancePaymentMethod: newAdvMethod }
+          : {}),
         status: parsed.data.status,
         ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
       });
@@ -121,10 +134,17 @@ export const SuppliersKhataPage: React.FC = () => {
     setNewContactPerson('');
     setNewPhone('');
     setNewAddress('');
+    setNewBalanceType('payable');
     setNewOpening('0');
+    setNewAdvMethod('Cash');
     setNewStatus('Active');
     setNewNotes('');
-    showToast('Supplier added to Khata list!', 'success');
+    showToast(
+      newBalanceType === 'advance'
+        ? 'Supplier added with advance credit!'
+        : 'Supplier added to Khata list!',
+      'success',
+    );
   };
 
   return (
@@ -189,7 +209,9 @@ export const SuppliersKhataPage: React.FC = () => {
               {formatPKR(summary.totalPayables)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Outstanding across suppliers
+              {summary.totalAdvances > 0
+                ? `${formatPKR(summary.totalAdvances)} advance held with suppliers`
+                : 'Outstanding across suppliers'}
             </span>
           </div>
         </article>
@@ -259,13 +281,14 @@ export const SuppliersKhataPage: React.FC = () => {
             aria-label="Filter by balance"
             value={balanceFilter}
             onChange={(e) => {
-              setBalanceFilter(e.target.value as 'all' | 'outstanding' | 'zero');
+              setBalanceFilter(e.target.value as 'all' | 'outstanding' | 'advance' | 'zero');
               setPage(1);
             }}
             className="px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
           >
             <option value="all">All Suppliers</option>
-            <option value="outstanding">Outstanding</option>
+            <option value="outstanding">Outstanding Payable</option>
+            <option value="advance">Advance Credit</option>
             <option value="zero">Zero Balance</option>
           </select>
 
@@ -387,10 +410,14 @@ export const SuppliersKhataPage: React.FC = () => {
                       className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
                         s.currentBalance > 0
                           ? 'text-tertiary-40'
-                          : 'text-light-on-surface-variant'
+                          : s.currentBalance < 0
+                            ? 'text-agriculture-green'
+                            : 'text-light-on-surface-variant'
                       }`}
                     >
-                      {formatPKR(s.currentBalance)}
+                      {s.currentBalance < 0
+                        ? `${formatPKR(Math.abs(s.currentBalance))} Adv.`
+                        : formatPKR(s.currentBalance)}
                     </td>
                     <td className="px-3 py-3.5 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">
                       {s.lastTx}
@@ -566,38 +593,119 @@ export const SuppliersKhataPage: React.FC = () => {
               className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          <div className="p-3 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-3">
+            <span className="font-label text-label-md text-light-on-surface">
+              Initial Balance Entry Type
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label
-                htmlFor="new-sup-opening"
-                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+                className={`flex items-start gap-2.5 p-2.5 rounded border cursor-pointer transition-colors ${
+                  newBalanceType === 'payable'
+                    ? 'bg-tertiary-95/60 border-harvest-amber text-light-on-surface'
+                    : 'bg-light-surface border-light-outline text-light-on-surface-variant'
+                }`}
               >
-                Opening Balance (PKR)
+                <input
+                  type="radio"
+                  name="sup-balance-type"
+                  checked={newBalanceType === 'payable'}
+                  onChange={() => setNewBalanceType('payable')}
+                  className="mt-0.5 accent-light-primary"
+                />
+                <div className="flex flex-col">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Supplier Balance
+                  </span>
+                  <span className="font-body text-[11px] text-light-on-surface-variant">
+                    You have to pay supplier
+                  </span>
+                </div>
               </label>
-              <input
-                id="new-sup-opening"
-                type="number"
-                min={0}
-                value={newOpening}
-                onChange={(e) => setNewOpening(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
-              />
-            </div>
-            <div>
+
               <label
-                htmlFor="new-sup-open-date"
-                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+                className={`flex items-start gap-2.5 p-2.5 rounded border cursor-pointer transition-colors ${
+                  newBalanceType === 'advance'
+                    ? 'bg-secondary-95/70 border-agriculture-green text-light-on-surface'
+                    : 'bg-light-surface border-light-outline text-light-on-surface-variant'
+                }`}
               >
-                Opening Balance As-Of Date
+                <input
+                  type="radio"
+                  name="sup-balance-type"
+                  checked={newBalanceType === 'advance'}
+                  onChange={() => setNewBalanceType('advance')}
+                  className="mt-0.5 accent-agriculture-green"
+                />
+                <div className="flex flex-col">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Supplier Advance
+                  </span>
+                  <span className="font-body text-[11px] text-light-on-surface-variant">
+                    Supplier already has your money
+                  </span>
+                </div>
               </label>
-              <input
-                id="new-sup-open-date"
-                type="date"
-                value={newOpeningDate}
-                onChange={(e) => setNewOpeningDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-              />
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="new-sup-opening"
+                  className="block font-label text-label-md text-light-on-surface mb-1.5"
+                >
+                  {newBalanceType === 'advance'
+                    ? 'Advance Given (PKR)'
+                    : 'Opening Payable Balance (PKR)'}
+                </label>
+                <input
+                  id="new-sup-opening"
+                  type="number"
+                  min={0}
+                  value={newOpening}
+                  onChange={(e) => setNewOpening(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="new-sup-open-date"
+                  className="block font-label text-label-md text-light-on-surface mb-1.5"
+                >
+                  As-Of Date
+                </label>
+                <input
+                  id="new-sup-open-date"
+                  type="date"
+                  value={newOpeningDate}
+                  onChange={(e) => setNewOpeningDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md"
+                />
+              </div>
+            </div>
+
+            {newBalanceType === 'advance' && Number(newOpening) > 0 && (
+              <div>
+                <label
+                  htmlFor="new-sup-adv-method"
+                  className="block font-label text-label-md text-light-on-surface mb-1.5"
+                >
+                  Advance Payment Method
+                </label>
+                <select
+                  id="new-sup-adv-method"
+                  value={newAdvMethod}
+                  onChange={(e) => setNewAdvMethod(e.target.value as PaymentMethod)}
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md"
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Easypaisa">Easypaisa</option>
+                  <option value="JazzCash">JazzCash</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            )}
           </div>
           <div>
             <label

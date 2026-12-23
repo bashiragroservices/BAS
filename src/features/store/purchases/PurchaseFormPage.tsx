@@ -476,10 +476,18 @@ export const PurchaseFormPage: React.FC = () => {
             </div>
             <div className="flex flex-col gap-0.5 sm:text-right">
               <span className="font-label text-label-sm text-light-on-surface-variant">
-                Current Outstanding Balance
+                {selectedSupplier.currentBalance < 0
+                  ? 'Supplier Advance Credit'
+                  : 'Current Outstanding Balance'}
               </span>
-              <span className="font-headline text-headline-sm text-tertiary-40 tabular-nums">
-                {formatPKR(selectedSupplier.currentBalance)}
+              <span
+                className={`font-headline text-headline-sm tabular-nums ${
+                  selectedSupplier.currentBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+                }`}
+              >
+                {selectedSupplier.currentBalance < 0
+                  ? `${formatPKR(Math.abs(selectedSupplier.currentBalance))} Adv.`
+                  : formatPKR(selectedSupplier.currentBalance)}
               </span>
             </div>
           </div>

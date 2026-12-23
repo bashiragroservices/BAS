@@ -93,7 +93,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
   const [payNotes, setPayNotes] = useState('');
   const [payErr, setPayErr] = useState<string | null>(null);
 
-  const { data: supplier } = useQuery({
+  const { data: supplier, isLoading: loadingSupplier } = useQuery({
     queryKey: ['supplier', code],
     queryFn: () => khataService.getSupplier(code),
   });
@@ -167,7 +167,29 @@ export const SupplierKhataDetailPage: React.FC = () => {
     });
   }, [entries, refSearch, appliedFilters]);
 
+  useEffect(() => {
+    if (openEditOnMount && supplier) {
+      setEditName(supplier.name);
+      setEditContact(supplier.contactPerson || '');
+      setEditPhone(supplier.phone);
+      setEditAddress(supplier.address || '');
+      setEditOpening(String(supplier.openingBalance));
+      setEditStatus(supplier.status);
+      setEditNotes(supplier.notes || '');
+      setEditErr(null);
+      setEditOpen(true);
+    }
+  }, [openEditOnMount, supplier]);
+
   const pagedEntries = filteredEntries.slice((page - 1) * pageSize, page * pageSize);
+
+  if (loadingSupplier) {
+    return (
+      <div className="bg-light-surface border border-light-outline rounded-md p-8 text-center font-body text-body-md text-light-on-surface-variant">
+        Loading supplier ledger...
+      </div>
+    );
+  }
 
   if (!supplier) {
     return (
@@ -206,20 +228,6 @@ export const SupplierKhataDetailPage: React.FC = () => {
     setMoreOpen(false);
     setEditOpen(true);
   };
-
-  useEffect(() => {
-    if (openEditOnMount && supplier) {
-      setEditName(supplier.name);
-      setEditContact(supplier.contactPerson || '');
-      setEditPhone(supplier.phone);
-      setEditAddress(supplier.address || '');
-      setEditOpening(String(supplier.openingBalance));
-      setEditStatus(supplier.status);
-      setEditNotes(supplier.notes || '');
-      setEditErr(null);
-      setEditOpen(true);
-    }
-  }, [openEditOnMount, supplier]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -516,21 +524,39 @@ export const SupplierKhataDetailPage: React.FC = () => {
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex flex-col justify-between gap-2">
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex flex-col justify-between gap-2 ${
+            supplier.currentBalance < 0 ? 'border-agriculture-green/60' : 'border-harvest-amber/60'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface whitespace-nowrap">
-              Current Payable
+              {supplier.currentBalance < 0 ? 'Supplier Advance' : 'Current Payable'}
             </span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <div
+              className={`w-8 h-8 rounded flex items-center justify-center shrink-0 ${
+                supplier.currentBalance < 0
+                  ? 'bg-secondary-95 text-agriculture-green'
+                  : 'bg-tertiary-95 text-light-on-tertiary-container'
+              }`}
+            >
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
-              {formatPKR(supplier.currentBalance)}
+            <span
+              className={`font-metric text-metric-lg tabular-nums ${
+                supplier.currentBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+              }`}
+            >
+              {supplier.currentBalance < 0
+                ? `${formatPKR(Math.abs(supplier.currentBalance))} Adv.`
+                : formatPKR(supplier.currentBalance)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Amount still owed to this supplier
+              {supplier.currentBalance < 0
+                ? 'Advance credit held with this supplier'
+                : 'Amount still owed to this supplier'}
             </span>
           </div>
         </article>
@@ -716,8 +742,14 @@ export const SupplierKhataDetailPage: React.FC = () => {
                     <td className="px-3 py-3.5 text-right font-label text-label-md text-tertiary-40 tabular-nums whitespace-nowrap">
                       {e.credit > 0 ? formatPKR(e.credit) : '—'}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-light-on-surface tabular-nums whitespace-nowrap">
-                      {formatPKR(e.runningBalance)}
+                    <td
+                      className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
+                        e.runningBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+                      }`}
+                    >
+                      {e.runningBalance < 0
+                        ? `${formatPKR(Math.abs(e.runningBalance))} Adv.`
+                        : formatPKR(e.runningBalance)}
                     </td>
                     <td className="pl-3 pr-6 py-3.5 text-right whitespace-nowrap no-print">
                       <button
@@ -746,8 +778,14 @@ export const SupplierKhataDetailPage: React.FC = () => {
                 <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-tertiary-40 tabular-nums whitespace-nowrap">
                   {formatPKR(sumCredit)}
                 </td>
-                <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-light-on-surface tabular-nums whitespace-nowrap">
-                  {formatPKR(closingBalance)}
+                <td
+                  className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
+                    closingBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+                  }`}
+                >
+                  {closingBalance < 0
+                    ? `${formatPKR(Math.abs(closingBalance))} Adv.`
+                    : formatPKR(closingBalance)}
                 </td>
                 <td className="pl-3 pr-6 py-3.5 text-right no-print">
                   <button

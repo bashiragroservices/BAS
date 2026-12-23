@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { dashboardService } from '@/services/dashboardService';
+import { khataService } from '@/services/khataService';
+import { formatPKR } from '@/lib/formatters';
 import { Modal } from '@/components/ui/Modal';
 
 interface TopHeaderProps {
@@ -12,28 +14,42 @@ interface TopHeaderProps {
 }
 
 export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggleSidebar }) => {
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'notifications' | 'profile' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const headerMenusRef = useRef<HTMLDivElement>(null);
+  const desktopSearchRef = useRef<HTMLDivElement>(null);
+  const mobileSearchFormRef = useRef<HTMLFormElement>(null);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!openMenu) return;
+    if (!openMenu && !searchDropdownOpen) return;
     const onOutsideClick = (e: MouseEvent) => {
-      if (headerMenusRef.current && !headerMenusRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (openMenu && headerMenusRef.current && !headerMenusRef.current.contains(target)) {
         setOpenMenu(null);
+      }
+      if (
+        searchDropdownOpen &&
+        (!desktopSearchRef.current || !desktopSearchRef.current.contains(target)) &&
+        (!mobileSearchFormRef.current || !mobileSearchFormRef.current.contains(target))
+      ) {
+        setSearchDropdownOpen(false);
       }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setSearchDropdownOpen(false);
+      }
     };
     document.addEventListener('click', onOutsideClick);
     document.addEventListener('keydown', onEsc);
@@ -41,7 +57,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
       document.removeEventListener('click', onOutsideClick);
       document.removeEventListener('keydown', onEsc);
     };
-  }, [openMenu]);
+  }, [openMenu, searchDropdownOpen]);
 
   useEffect(() => {
     if (mobileSearchOpen) {
@@ -52,14 +68,141 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
   const { data: notifications = [] } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => dashboardService.getNotifications(),
+    enabled: isAuthenticated,
   });
+
+  const { data: customers = [] } = useQuery({
+    queryKey: ['customers'],
+    queryFn: () => khataService.listCustomers(),
+    enabled: isAuthenticated,
+  });
+
+  const { data: suppliers = [] } = useQuery({
+    queryKey: ['suppliers'],
+    queryFn: () => khataService.listSuppliers(),
+    enabled: isAuthenticated,
+  });
+
+  const searchResults = useMemo(() => {
+    const raw = searchQuery.trim().toLowerCase();
+    if (!raw) return [];
+    const digits = raw.replace(/\D/g, '');
+    const matches = (name: string, phone: string, code: string) =>
+      name.toLowerCase().includes(raw) ||
+      (phone || '').toLowerCase().includes(raw) ||
+      code.toLowerCase().includes(raw) ||
+      (digits.length >= 2 && (phone || '').replace(/\D/g, '').includes(digits));
+
+    const matchedCustomers = customers
+      .filter((c) => matches(c.name, c.phone, c.code))
+      .map((c) => ({
+        type: 'Customer' as const,
+        code: c.code,
+        initials: c.initials,
+        name: c.name,
+        phone: c.phone,
+        balance: c.storeBalance + c.aaratBalance,
+        to: `/customers-khata/${c.code}`,
+      }));
+
+    const matchedSuppliers = suppliers
+      .filter((s) => matches(s.name, s.phone, s.code))
+      .map((s) => ({
+        type: 'Supplier' as const,
+        code: s.code,
+        initials: s.initials,
+        name: s.name,
+        phone: s.phone,
+        balance: s.currentBalance,
+        to: `/suppliers-khata/${s.code}`,
+      }));
+
+    return [...matchedCustomers, ...matchedSuppliers].slice(0, 12);
+  }, [searchQuery, customers, suppliers]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
+  const handleSelectSearchResult = (to: string) => {
+    setSearchDropdownOpen(false);
+    setMobileSearchOpen(false);
+    setSearchQuery('');
+    navigate(to);
+  };
+
+  const renderSearchResultsDropdown = () => {
+    if (!searchDropdownOpen || !searchQuery.trim()) return null;
+    return (
+      <div
+        role="listbox"
+        aria-label="Customer and Supplier search results"
+        className="absolute left-0 right-0 top-full mt-1.5 bg-light-surface border border-light-outline rounded-md shadow-md z-40 max-h-80 overflow-y-auto divide-y divide-light-outline"
+      >
+        {searchResults.length === 0 ? (
+          <div className="px-4 py-3 font-body text-body-sm text-light-on-surface-variant">
+            No matching customer or supplier found for &ldquo;{searchQuery.trim()}&rdquo;.
+          </div>
+        ) : (
+          searchResults.map((item) => (
+            <button
+              key={`${item.type}-${item.code}`}
+              type="button"
+              role="option"
+              onClick={() => handleSelectSearchResult(item.to)}
+              className="w-full px-3.5 py-2.5 text-left hover:bg-light-surface-variant flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-primary-95 text-light-on-primary-container font-headline text-label-md flex items-center justify-center shrink-0">
+                  {item.initials}
+                </span>
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-label text-label-md text-light-on-surface truncate">
+                      {item.name}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-label text-[10px] shrink-0 ${
+                        item.type === 'Customer'
+                          ? 'bg-primary-95 text-light-on-primary-container'
+                          : 'bg-tertiary-95 text-light-on-tertiary-container'
+                      }`}
+                    >
+                      {item.type}
+                    </span>
+                  </div>
+                  <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums truncate">
+                    {item.phone || 'No phone'} · {item.code}
+                  </span>
+                </div>
+              </div>
+              <span
+                className={`font-label text-label-sm tabular-nums shrink-0 ${
+                  item.balance < 0
+                    ? 'text-agriculture-green'
+                    : item.balance > 0
+                      ? 'text-tertiary-40'
+                      : 'text-light-on-surface-variant'
+                }`}
+              >
+                {item.balance < 0
+                  ? `${formatPKR(Math.abs(item.balance))} Adv.`
+                  : formatPKR(item.balance)}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    );
+  };
+
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (searchResults.length > 0) {
+      handleSelectSearchResult(searchResults[0].to);
+      return;
+    }
     const q = searchQuery.trim().toLowerCase();
     if (!q) return;
+    setSearchDropdownOpen(false);
     setMobileSearchOpen(false);
     if (q.includes('farmer') || q.includes('frm')) navigate('/aarat/farmers');
     else if (
@@ -79,7 +222,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
       navigate('/stock');
     else {
       showToast(
-        `Quick search for "${searchQuery.trim()}" — try "sales", "purchase", "stock", or "khata"`,
+        `No customer or supplier found for "${searchQuery.trim()}"`,
         'info',
       );
     }
@@ -188,24 +331,34 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
           </div>
 
           {/* Global Search */}
-          <form onSubmit={handleGlobalSearch} className="hidden md:flex flex-1 max-w-md mx-4">
-            <label htmlFor="global-search" className="sr-only">
-              Search products, khata, or transactions
-            </label>
-            <div className="relative w-full">
-              <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                search
-              </span>
-              <input
-                id="global-search"
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search products, khata, or transactions..."
-                className="w-full pl-9 pr-4 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-sm focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
-              />
-            </div>
-          </form>
+          <div ref={desktopSearchRef} className="hidden md:flex flex-1 max-w-md mx-4 relative">
+            <form onSubmit={handleGlobalSearch} className="w-full">
+              <label htmlFor="global-search" className="sr-only">
+                Search customer or supplier by name or phone
+              </label>
+              <div className="relative w-full">
+                <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                  search
+                </span>
+                <input
+                  id="global-search"
+                  type="search"
+                  autoComplete="off"
+                  value={searchQuery}
+                  onFocus={() => {
+                    if (searchQuery.trim()) setSearchDropdownOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchDropdownOpen(Boolean(e.target.value.trim()));
+                  }}
+                  placeholder="Search customer or supplier by name or phone..."
+                  className="w-full pl-9 pr-4 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-sm focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
+                />
+              </div>
+            </form>
+            {renderSearchResultsDropdown()}
+          </div>
 
           {/* Right Header Controls */}
           <div ref={headerMenusRef} className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -410,11 +563,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
 
         {mobileSearchOpen && (
           <form
+            ref={mobileSearchFormRef}
             onSubmit={handleGlobalSearch}
-            className="md:hidden px-3 pb-3 pt-1 border-t border-light-outline bg-light-surface flex items-center gap-2"
+            className="md:hidden relative px-3 pb-3 pt-1 border-t border-light-outline bg-light-surface flex items-center gap-2"
           >
             <label htmlFor="mobile-global-search" className="sr-only">
-              Search products, khata, or transactions
+              Search customer or supplier by name or phone
             </label>
             <div className="relative flex-1 min-w-0">
               <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
@@ -424,11 +578,19 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
                 ref={mobileSearchRef}
                 id="mobile-global-search"
                 type="search"
+                autoComplete="off"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search products, khata, sales..."
+                onFocus={() => {
+                  if (searchQuery.trim()) setSearchDropdownOpen(true);
+                }}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchDropdownOpen(Boolean(e.target.value.trim()));
+                }}
+                placeholder="Search customer or supplier..."
                 className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface placeholder:text-light-on-surface-variant font-body text-body-sm focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
               />
+              {renderSearchResultsDropdown()}
             </div>
             <button
               type="submit"

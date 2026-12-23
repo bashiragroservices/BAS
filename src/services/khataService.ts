@@ -17,9 +17,11 @@ export const khataService = {
     name: string;
     phone: string;
     address: string;
+    openingBalanceType?: 'opening' | 'advance';
     openingBalance: number;
     openingAaratBalance?: number;
     openingDate?: string;
+    advancePaymentMethod?: PaymentMethod;
     status: 'Active' | 'Inactive';
     notes?: string;
   }): Promise<Customer> {
@@ -107,8 +109,10 @@ export const khataService = {
     contactPerson?: string;
     phone: string;
     address: string;
+    openingBalanceType?: 'payable' | 'advance';
     openingBalance: number;
     openingDate?: string;
+    advancePaymentMethod?: PaymentMethod;
     status: 'Active' | 'Inactive';
     notes?: string;
   }): Promise<Supplier> {

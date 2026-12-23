@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { customerPartySchema } from '@/lib/validators';
-import { Customer } from '@/types/domain';
+import { Customer, PaymentMethod } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
@@ -30,9 +30,11 @@ export const CustomersKhataPage: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newAddr, setNewAddr] = useState('');
+  const [newBalanceType, setNewBalanceType] = useState<'opening' | 'advance'>('opening');
   const [newOpenStore, setNewOpenStore] = useState('0');
   const [newOpenAarat, setNewOpenAarat] = useState('0');
   const [newOpenDate, setNewOpenDate] = useState(() => todayIsoDate());
+  const [newAdvMethod, setNewAdvMethod] = useState<PaymentMethod>('Cash');
   const [newNotes, setNewNotes] = useState('');
   const [newStatus, setNewStatus] = useState<'Active' | 'Inactive'>('Active');
   const [addErr, setAddErr] = useState<string | null>(null);
@@ -140,10 +142,15 @@ export const CustomersKhataPage: React.FC = () => {
         name: parsed.data.name,
         phone: parsed.data.phone,
         address: parsed.data.address,
+        openingBalanceType: newBalanceType,
         openingBalance: parsed.data.openingBalance,
         openingAaratBalance: parsed.data.openingAaratBalance,
         ...(parsed.data.openingBalance > 0 || parsed.data.openingAaratBalance > 0
           ? { openingDate: newOpenDate }
+          : {}),
+        ...(newBalanceType === 'advance' &&
+        (parsed.data.openingBalance > 0 || parsed.data.openingAaratBalance > 0)
+          ? { advancePaymentMethod: newAdvMethod }
           : {}),
         status: parsed.data.status,
         ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
@@ -157,11 +164,18 @@ export const CustomersKhataPage: React.FC = () => {
     setNewName('');
     setNewPhone('');
     setNewAddr('');
+    setNewBalanceType('opening');
     setNewOpenStore('0');
     setNewOpenAarat('0');
+    setNewAdvMethod('Cash');
     setNewNotes('');
     setNewStatus('Active');
-    showToast('Customer added to Khata list!', 'success');
+    showToast(
+      newBalanceType === 'advance'
+        ? 'Customer added with advance payment credit!'
+        : 'Customer added to Khata list!',
+      'success',
+    );
   };
 
   return (
@@ -671,54 +685,138 @@ export const CustomersKhataPage: React.FC = () => {
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
+          <div className="p-3 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-3">
+            <span className="font-label text-label-md text-light-on-surface">
+              Initial Balance Entry Type
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label
-                htmlFor="new-cust-open-store"
-                className="block font-label text-label-md text-light-on-surface mb-1.5"
+                className={`flex items-start gap-2.5 p-2.5 rounded border cursor-pointer transition-colors ${
+                  newBalanceType === 'opening'
+                    ? 'bg-primary-95/60 border-light-primary text-light-on-surface'
+                    : 'bg-light-surface border-light-outline text-light-on-surface-variant'
+                }`}
               >
-                Opening Store Bal. (PKR)
+                <input
+                  type="radio"
+                  name="cust-balance-type"
+                  checked={newBalanceType === 'opening'}
+                  onChange={() => setNewBalanceType('opening')}
+                  className="mt-0.5 accent-light-primary"
+                />
+                <div className="flex flex-col">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Opening Balance
+                  </span>
+                  <span className="font-body text-[11px] text-light-on-surface-variant">
+                    Customer owes you money
+                  </span>
+                </div>
               </label>
-              <input
-                id="new-cust-open-store"
-                type="number"
-                min={0}
-                value={newOpenStore}
-                onChange={(e) => setNewOpenStore(e.target.value)}
-                className="w-full px-3 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
-              />
-            </div>
-            <div>
+
               <label
-                htmlFor="new-cust-open-aarat"
-                className="block font-label text-label-md text-light-on-surface mb-1.5"
+                className={`flex items-start gap-2.5 p-2.5 rounded border cursor-pointer transition-colors ${
+                  newBalanceType === 'advance'
+                    ? 'bg-secondary-95/70 border-agriculture-green text-light-on-surface'
+                    : 'bg-light-surface border-light-outline text-light-on-surface-variant'
+                }`}
               >
-                Opening Aarat Bal. (PKR)
+                <input
+                  type="radio"
+                  name="cust-balance-type"
+                  checked={newBalanceType === 'advance'}
+                  onChange={() => setNewBalanceType('advance')}
+                  className="mt-0.5 accent-agriculture-green"
+                />
+                <div className="flex flex-col">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Customer Advance Payment
+                  </span>
+                  <span className="font-body text-[11px] text-light-on-surface-variant">
+                    Customer already paid in advance
+                  </span>
+                </div>
               </label>
-              <input
-                id="new-cust-open-aarat"
-                type="number"
-                min={0}
-                value={newOpenAarat}
-                onChange={(e) => setNewOpenAarat(e.target.value)}
-                className="w-full px-3 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
-              />
             </div>
-            <div>
-              <label
-                htmlFor="new-cust-open-date"
-                className="block font-label text-label-md text-light-on-surface mb-1.5"
-              >
-                As-Of Date
-              </label>
-              <input
-                id="new-cust-open-date"
-                type="date"
-                value={newOpenDate}
-                onChange={(e) => setNewOpenDate(e.target.value)}
-                className="w-full px-3 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label
+                  htmlFor="new-cust-open-store"
+                  className="block font-label text-label-md text-light-on-surface mb-1.5"
+                >
+                  {newBalanceType === 'advance'
+                    ? 'Store Advance (PKR)'
+                    : 'Opening Store Bal. (PKR)'}
+                </label>
+                <input
+                  id="new-cust-open-store"
+                  type="number"
+                  min={0}
+                  value={newOpenStore}
+                  onChange={(e) => setNewOpenStore(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="new-cust-open-aarat"
+                  className="block font-label text-label-md text-light-on-surface mb-1.5"
+                >
+                  {newBalanceType === 'advance'
+                    ? 'Aarat Advance (PKR)'
+                    : 'Opening Aarat Bal. (PKR)'}
+                </label>
+                <input
+                  id="new-cust-open-aarat"
+                  type="number"
+                  min={0}
+                  value={newOpenAarat}
+                  onChange={(e) => setNewOpenAarat(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="new-cust-open-date"
+                  className="block font-label text-label-md text-light-on-surface mb-1.5"
+                >
+                  As-Of Date
+                </label>
+                <input
+                  id="new-cust-open-date"
+                  type="date"
+                  value={newOpenDate}
+                  onChange={(e) => setNewOpenDate(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md"
+                />
+              </div>
             </div>
+
+            {newBalanceType === 'advance' &&
+              (Number(newOpenStore) > 0 || Number(newOpenAarat) > 0) && (
+                <div>
+                  <label
+                    htmlFor="new-cust-adv-method"
+                    className="block font-label text-label-md text-light-on-surface mb-1.5"
+                  >
+                    Advance Payment Method
+                  </label>
+                  <select
+                    id="new-cust-adv-method"
+                    value={newAdvMethod}
+                    onChange={(e) => setNewAdvMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md"
+                  >
+                    <option value="Cash">Cash</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Easypaisa">Easypaisa</option>
+                    <option value="JazzCash">JazzCash</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              )}
           </div>
           <div>
             <label
