@@ -396,7 +396,9 @@ export const aaratService = {
     );
   },
 
-  async saveCommodity(payload: Commodity): Promise<Commodity> {
+  async saveCommodity(
+    payload: Commodity & { openingMann?: number; openingDate?: string },
+  ): Promise<Commodity> {
     if (!USE_MOCK_ADAPTER) {
       return httpClient.request<Commodity>('/aarat/commodities', {
         method: 'POST',
@@ -404,6 +406,16 @@ export const aaratService = {
       });
     }
     return mockStore.saveCommodity(payload);
+  },
+
+  async addCommodityOpeningStock(
+    code: string,
+    payload: { qtyMann: number; ratePerMann?: number; date: string; notes?: string },
+  ): Promise<Commodity> {
+    return httpClient.request<Commodity>(`/aarat/commodities/${code}/opening-stock`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   async adjustCommodity(

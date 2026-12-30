@@ -97,9 +97,17 @@ export const productSchema = z.object({
   brand: z.string().trim().min(1, 'Brand is required').max(80),
   packing: z.string().trim().min(1, 'Packing size is required').max(60),
   unit: z.enum(['Bag', 'Bottle', 'Pack', 'Packet', 'Litre', 'Liter', 'Kg', 'KG', 'Gram', 'Unit']),
+  openingQty: z.coerce.number().min(0, 'Opening stock cannot be negative').max(999_999_999).default(0),
   purchasePrice: z.coerce.number().min(0, 'Purchase price cannot be negative'),
   salePrice: z.coerce.number().min(0, 'Sale price cannot be negative'),
   minStock: z.coerce.number().min(0, 'Minimum alert threshold cannot be negative'),
+});
+
+export const openingStockSchema = z.object({
+  qty: z.coerce.number().positive('Opening stock quantity must be greater than zero').max(999_999_999),
+  unitCost: z.coerce.number().min(0, 'Unit cost cannot be negative').max(999_999_999).optional(),
+  date: z.string().min(1, 'Opening date is required'),
+  notes: z.string().trim().max(240).optional().default(''),
 });
 
 export const commoditySchema = z.object({

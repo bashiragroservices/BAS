@@ -41,6 +41,8 @@ export interface Product {
   packing: string;
   unit: string;
   availableQty: number;
+  openingQty?: number;
+  openingDate?: string;
   minStock: number;
   purchasePrice: number;
   salePrice: number;
@@ -302,6 +304,8 @@ export interface Commodity {
   category: 'Rice / Paddy' | 'Grains' | 'Fiber' | 'Oilseeds' | 'Pulses / Beans';
   kgPerMann: number;
   availMann: number;
+  openingMann?: number;
+  openingDate?: string;
   minAlertMann: number;
   avgRatePerMann: number;
   refSaleRatePerMann: number;

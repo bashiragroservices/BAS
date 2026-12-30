@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { stockService } from '@/services/stockService';
+import { formatNumber, todayIsoDate } from '@/lib/formatters';
 import { productSchema } from '@/lib/validators';
 import { Product } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
@@ -29,6 +30,8 @@ export const ProductFormPage: React.FC = () => {
   const [purchasePrice, setPurchasePrice] = useState('0');
   const [salePrice, setSalePrice] = useState('0');
   const [minStock, setMinStock] = useState('10');
+  const [openingQty, setOpeningQty] = useState('0');
+  const [openingDate, setOpeningDate] = useState(() => todayIsoDate());
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,11 +45,16 @@ export const ProductFormPage: React.FC = () => {
       setPurchasePrice(String(existing.purchasePrice));
       setSalePrice(String(existing.salePrice));
       setMinStock(String(existing.minStock));
+      setOpeningQty(String(existing.openingQty ?? 0));
+      setOpeningDate(existing.openingDate || todayIsoDate());
     }
   }, [existing]);
 
   const pNum = parseFloat(purchasePrice) || 0;
   const sNum = parseFloat(salePrice) || 0;
+  const openNum = Math.max(0, parseFloat(openingQty) || 0);
+  const existingOpenNum = existing?.openingQty ?? 0;
+  const projectedQty = isEdit && existing ? existing.availableQty + (openNum - existingOpenNum) : openNum;
   const marginDiff = sNum - pNum;
   const marginPct = pNum > 0 ? ((marginDiff / pNum) * 100).toFixed(1) : '0.0';
 
@@ -59,6 +67,7 @@ export const ProductFormPage: React.FC = () => {
       brand,
       packing,
       unit,
+      openingQty,
       purchasePrice,
       salePrice,
       minStock,
@@ -83,7 +92,9 @@ export const ProductFormPage: React.FC = () => {
         brand: parsed.data.brand,
         packing: parsed.data.packing,
         unit: unitPlural,
-        availableQty: isEdit && existing ? existing.availableQty : 0,
+        availableQty: isEdit && existing ? existing.availableQty : parsed.data.openingQty,
+        openingQty: parsed.data.openingQty,
+        ...(parsed.data.openingQty > 0 || isEdit ? { openingDate } : {}),
         minStock: parsed.data.minStock,
         purchasePrice: parsed.data.purchasePrice,
         salePrice: parsed.data.salePrice,
@@ -100,8 +111,17 @@ export const ProductFormPage: React.FC = () => {
       setCode('AUTO');
       setName('');
       setBrand('');
+      setOpeningQty('0');
+      setOpeningDate(todayIsoDate());
     } else {
-      showToast(`Product "${parsed.data.name}" added to catalog! Add stock via Store Purchases.`, 'success');
+      showToast(
+        isEdit
+          ? `Product "${parsed.data.name}" updated!`
+          : parsed.data.openingQty > 0
+            ? `Product "${parsed.data.name}" saved with ${parsed.data.openingQty} ${unitPlural} opening stock!`
+            : `Product "${parsed.data.name}" added to catalog!`,
+        'success',
+      );
       navigate('/stock');
     }
   };
@@ -346,24 +366,71 @@ export const ProductFormPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Catalog Stock Policy Notice */}
+        {/* Section D: Opening Stock (Brought Forward) */}
         <section
-          aria-label="Stock Policy Notice"
-          className="bg-primary-99 border border-light-primary/25 rounded-md p-5 flex items-start gap-3"
+          aria-label="Opening Stock"
+          className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5"
         >
-          <span className="material-symbols-outlined text-[20px] text-light-primary mt-0.5">
-            inventory_2
-          </span>
-          <div className="flex flex-col gap-1">
-            <span className="font-headline text-headline-sm text-light-on-primary-container">
-              Stock Quantities Are Added Only via Store Purchases
-            </span>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              {isEdit
-                ? `Editing catalog details preserves current stock (${existing?.availableQty ?? 0} ${unit}). Record a Store Purchase to add more inventory.`
-                : 'New products are registered in the catalog with 0 stock and immediately appear in the Store Purchases product dropdown.'}
-            </p>
+          <header className="pb-3 border-b border-light-outline flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-headline text-headline-md text-light-on-surface">
+                Opening Stock (Brought Forward)
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Enter existing shop inventory on hand without recording a purchase (does not affect Supplier Khata or Cash in Hand).
+              </p>
+            </div>
+            {isEdit && existing && (
+              <span className="px-3 py-1 rounded-full bg-secondary-95 text-light-on-secondary-container font-label text-label-md tabular-nums">
+                Current Available: {formatNumber(existing.availableQty)} {existing.unit}
+              </span>
+            )}
+          </header>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="opening-qty" className="font-label text-label-lg text-light-on-surface">
+                Opening Stock ({unit})
+              </label>
+              <input
+                id="opening-qty"
+                type="number"
+                min={0}
+                step="any"
+                value={openingQty}
+                onChange={(e) => setOpeningQty(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="opening-date" className="font-label text-label-lg text-light-on-surface">
+                Opening As-of Date
+              </label>
+              <input
+                id="opening-date"
+                type="date"
+                value={openingDate}
+                onChange={(e) => setOpeningDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface"
+              />
+            </div>
           </div>
+
+          {isEdit && existing && (
+            <div className="px-4 py-3 rounded bg-primary-99 border border-light-primary/25 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Changing opening stock adjusts live available quantity automatically without touching supplier balances.
+              </span>
+              <span
+                className={`font-label text-label-md tabular-nums ${
+                  projectedQty < 0 ? 'text-error-30' : 'text-agriculture-green'
+                }`}
+              >
+                Projected Stock: {formatNumber(projectedQty)} {existing.unit}
+              </span>
+            </div>
+          )}
         </section>
 
         {/* Form Actions */}

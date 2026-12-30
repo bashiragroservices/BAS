@@ -82,7 +82,13 @@ export const stockService = {
     );
   },
 
-  async saveProduct(payload: Omit<Product, 'id'> & { isEdit?: boolean }): Promise<Product> {
+  async saveProduct(
+    payload: Omit<Product, 'id'> & {
+      openingQty?: number;
+      openingDate?: string;
+      isEdit?: boolean;
+    },
+  ): Promise<Product> {
     if (!USE_MOCK_ADAPTER) {
       return httpClient.request<Product>('/stock/products', {
         method: payload.isEdit ? 'PUT' : 'POST',
@@ -90,6 +96,16 @@ export const stockService = {
       });
     }
     return mockStore.saveProduct(payload);
+  },
+
+  async addOpeningStock(
+    productCode: string,
+    payload: { qty: number; unitCost?: number; date: string; notes?: string },
+  ): Promise<Product> {
+    return httpClient.request<Product>(`/stock/products/${productCode}/opening-stock`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   async adjustStock(

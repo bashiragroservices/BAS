@@ -44,6 +44,15 @@ export const CommodityDetailPage: React.FC = () => {
   const [adjDate, setAdjDate] = useState(() => todayIsoDate());
   const [adjErr, setAdjErr] = useState<string | null>(null);
 
+  // Opening Stock modal fields
+  const [openingOpen, setOpeningOpen] = useState(false);
+  const [openQtyMann, setOpenQtyMann] = useState('1');
+  const [openRate, setOpenRate] = useState('');
+  const [openDate, setOpenDate] = useState(() => todayIsoDate());
+  const [openNotes, setOpenNotes] = useState('Opening commodity stock balance');
+  const [openErr, setOpenErr] = useState<string | null>(null);
+  const [savingOpening, setSavingOpening] = useState(false);
+
   const { data: commodity } = useQuery({
     queryKey: ['commodity', code],
     queryFn: () => (code ? aaratService.getCommodity(code) : Promise.resolve(undefined)),
@@ -142,6 +151,31 @@ export const CommodityDetailPage: React.FC = () => {
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdjErr(null);
+    if (editingAdj?.type === 'Opening') {
+      const q = Number(adjQty);
+      if (!Number.isFinite(q) || q <= 0) {
+        setAdjErr('Opening stock quantity (Mann) must be greater than zero');
+        return;
+      }
+      if (!adjReason.trim()) {
+        setAdjErr('Description is required');
+        return;
+      }
+      try {
+        await aaratService.updateCommodityAdjustment(commodity.code, editingAdj.id, {
+          qtyMann: q,
+          reason: adjReason.trim(),
+        });
+        await queryClient.invalidateQueries();
+        setEditingAdj(null);
+        setAdjOpen(false);
+        showToast('Commodity opening stock updated and balances recalculated', 'success');
+      } catch (err) {
+        setAdjErr(err instanceof Error ? err.message : 'Unable to update opening stock');
+      }
+      return;
+    }
+
     const parsed = stockAdjustmentSchema.safeParse({
       type: 'Reduce Stock (−)',
       quantity: adjQty,
@@ -174,6 +208,37 @@ export const CommodityDetailPage: React.FC = () => {
       }
     } catch (err) {
       setAdjErr(err instanceof Error ? err.message : 'Unable to save commodity stock adjustment');
+    }
+  };
+
+  const handleOpeningSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOpenErr(null);
+    const qtyMann = Number(openQtyMann);
+    if (!Number.isFinite(qtyMann) || qtyMann <= 0) {
+      setOpenErr('Opening stock quantity (Mann) must be greater than zero');
+      return;
+    }
+    const rateVal = openRate.trim() === '' ? undefined : Number(openRate);
+    if (rateVal !== undefined && (!Number.isFinite(rateVal) || rateVal < 0)) {
+      setOpenErr('Rate per Mann cannot be negative');
+      return;
+    }
+    setSavingOpening(true);
+    try {
+      await aaratService.addCommodityOpeningStock(commodity.code, {
+        qtyMann,
+        ...(rateVal !== undefined ? { ratePerMann: rateVal } : {}),
+        date: openDate,
+        notes: openNotes.trim() || 'Opening commodity stock balance',
+      });
+      await queryClient.invalidateQueries();
+      setOpeningOpen(false);
+      showToast(`Added ${formatNumber(qtyMann, 2)} Mann opening stock to ${commodity.name}`, 'success');
+    } catch (err) {
+      setOpenErr(err instanceof Error ? err.message : 'Unable to add commodity opening stock');
+    } finally {
+      setSavingOpening(false);
     }
   };
 
@@ -276,6 +341,22 @@ export const CommodityDetailPage: React.FC = () => {
               </span>
               <span className="font-label text-label-lg">Edit Commodity</span>
             </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenQtyMann('1');
+                setOpenRate(commodity.avgRatePerMann > 0 ? String(commodity.avgRatePerMann) : '');
+                setOpenDate(todayIsoDate());
+                setOpenNotes('Opening commodity stock balance');
+                setOpenErr(null);
+                setOpeningOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-surface text-light-primary border border-light-primary/40 hover:bg-primary-99 whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">inventory_2</span>
+              <span className="font-label text-label-lg">Add Opening Stock</span>
+            </button>
 
             <button
               type="button"
@@ -838,7 +919,7 @@ export const CommodityDetailPage: React.FC = () => {
                           {formatNumber(m.balanceAfterMann, 2)} Mann
                         </td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap no-print">
-                          {m.type === 'Adjustment' ? (
+                          {m.type === 'Adjustment' || m.type === 'Opening' ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -952,6 +1033,116 @@ export const CommodityDetailPage: React.FC = () => {
         </aside>
       </section>
 
+      <Modal
+        open={openingOpen}
+        onClose={() => setOpeningOpen(false)}
+        title={`Add Opening Stock — ${commodity.name}`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleOpeningSubmit} className="flex flex-col gap-4" noValidate>
+          {openErr && (
+            <div className="px-3 py-2 rounded bg-error-95 text-error-30 font-body text-body-sm">
+              {openErr}
+            </div>
+          )}
+
+          <div className="px-3.5 py-2.5 rounded bg-primary-99 border border-light-primary/25 font-body text-body-sm text-light-on-primary-container">
+            Brought-forward commodity stock increases inventory immediately without affecting any Farmer Khata or Cash in Hand.
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="cmd-open-mann"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Opening Quantity (Mann)
+              </label>
+              <input
+                id="cmd-open-mann"
+                type="number"
+                min={0.01}
+                step="0.01"
+                value={openQtyMann}
+                onChange={(e) => setOpenQtyMann(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="cmd-open-rate"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Rate / Mann (PKR, Optional)
+              </label>
+              <input
+                id="cmd-open-rate"
+                type="number"
+                min={0}
+                step="any"
+                value={openRate}
+                onChange={(e) => setOpenRate(e.target.value)}
+                placeholder={String(commodity.avgRatePerMann)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="cmd-open-date"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                As-of Date
+              </label>
+              <input
+                id="cmd-open-date"
+                type="date"
+                value={openDate}
+                onChange={(e) => setOpenDate(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="cmd-open-notes"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Notes
+              </label>
+              <input
+                id="cmd-open-notes"
+                type="text"
+                value={openNotes}
+                onChange={(e) => setOpenNotes(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+              />
+            </div>
+          </div>
+
+          <footer className="pt-3 border-t border-light-outline flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setOpeningOpen(false)}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingOpening}
+              className="px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer disabled:opacity-60"
+            >
+              {savingOpening ? 'Saving...' : 'Save Opening Stock'}
+            </button>
+          </footer>
+        </form>
+      </Modal>
+
       {/* Stock Adjustment Modal */}
       <Modal
         open={adjOpen}
@@ -959,7 +1150,13 @@ export const CommodityDetailPage: React.FC = () => {
           setEditingAdj(null);
           setAdjOpen(false);
         }}
-        title={editingAdj ? `Edit Adjustment ${editingAdj.reference}` : 'Adjust Commodity Stock'}
+        title={
+          editingAdj
+            ? editingAdj.type === 'Opening'
+              ? `Edit Opening Stock — ${commodity.name}`
+              : `Edit Adjustment ${editingAdj.reference}`
+            : 'Adjust Commodity Stock'
+        }
         subtitle={`${commodity.name} (${commodity.code})`}
         maxWidthClass="max-w-lg"
       >
@@ -997,7 +1194,7 @@ export const CommodityDetailPage: React.FC = () => {
                 id="adj-dir"
                 type="text"
                 readOnly
-                value="Reduce Stock (−)"
+                value={editingAdj?.type === 'Opening' ? 'Opening Stock (+)' : 'Reduce Stock (−)'}
                 className="w-full px-3.5 py-2.5 rounded bg-light-background border border-light-outline text-light-on-surface-variant font-body text-body-md cursor-not-allowed"
               />
             </div>
@@ -1035,11 +1232,15 @@ export const CommodityDetailPage: React.FC = () => {
                 onChange={(e) => setAdjReason(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
               >
+                <option value="Opening commodity stock balance">
+                  Opening commodity stock balance
+                </option>
                 <option value="Moisture Shrinkage / Dryage">Moisture Shrinkage / Dryage</option>
                 <option value="Weighbridge Reconciliation">Weighbridge Reconciliation</option>
                 <option value="Cleaning / Grading Loss">Cleaning / Grading Loss</option>
                 <option value="Spoilage / Damage">Spoilage / Damage</option>
                 {![
+                  'Opening commodity stock balance',
                   'Moisture Shrinkage / Dryage',
                   'Weighbridge Reconciliation',
                   'Cleaning / Grading Loss',

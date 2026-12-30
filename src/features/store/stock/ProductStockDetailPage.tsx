@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { stockService } from '@/services/stockService';
 import { PageSizeOption, StockMovement } from '@/types/domain';
 import { formatPKR, parseDisplayDateToIso, todayIsoDate } from '@/lib/formatters';
-import { stockAdjustmentSchema } from '@/lib/validators';
+import { openingStockSchema, stockAdjustmentSchema } from '@/lib/validators';
 import { downloadCsv } from '@/lib/csvExport';
 import { triggerBrowserPrint } from '@/lib/printUtils';
 import { useToast } from '@/contexts/ToastContext';
@@ -46,6 +46,15 @@ export const ProductStockDetailPage: React.FC = () => {
   const [adjReason, setAdjReason] = useState('Damaged / Spoilage');
   const [adjDate, setAdjDate] = useState(() => todayIsoDate());
   const [adjErr, setAdjErr] = useState<string | null>(null);
+
+  // Opening Stock modal fields
+  const [openingOpen, setOpeningOpen] = useState(false);
+  const [openQty, setOpenQty] = useState('1');
+  const [openCost, setOpenCost] = useState('');
+  const [openDate, setOpenDate] = useState(() => todayIsoDate());
+  const [openNotes, setOpenNotes] = useState('Opening product inventory balance');
+  const [openErr, setOpenErr] = useState<string | null>(null);
+  const [savingOpening, setSavingOpening] = useState(false);
 
   const { data: product } = useQuery({
     queryKey: ['product', code],
@@ -138,6 +147,31 @@ export const ProductStockDetailPage: React.FC = () => {
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdjErr(null);
+    if (editingAdj?.type === 'Opening') {
+      const q = Number(adjQty);
+      if (!Number.isFinite(q) || q <= 0) {
+        setAdjErr('Opening stock quantity must be greater than zero');
+        return;
+      }
+      if (!adjReason.trim()) {
+        setAdjErr('Description is required');
+        return;
+      }
+      try {
+        await stockService.updateAdjustment(product.code, editingAdj.id, {
+          qty: q,
+          reason: adjReason.trim(),
+        });
+        await queryClient.invalidateQueries();
+        setEditingAdj(null);
+        setAdjOpen(false);
+        showToast('Opening stock entry updated and balances recalculated', 'success');
+      } catch (err) {
+        setAdjErr(err instanceof Error ? err.message : 'Unable to update opening stock');
+      }
+      return;
+    }
+
     const parsed = stockAdjustmentSchema.safeParse({
       type: 'Reduce Stock (−)',
       quantity: adjQty,
@@ -170,6 +204,37 @@ export const ProductStockDetailPage: React.FC = () => {
       }
     } catch (err) {
       setAdjErr(err instanceof Error ? err.message : 'Unable to save stock adjustment');
+    }
+  };
+
+  const handleOpeningSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOpenErr(null);
+    const parsed = openingStockSchema.safeParse({
+      qty: openQty,
+      unitCost: openCost.trim() === '' ? undefined : openCost,
+      date: openDate,
+      notes: openNotes,
+    });
+    if (!parsed.success) {
+      setOpenErr(parsed.error.issues[0]?.message || 'Invalid opening stock values');
+      return;
+    }
+    setSavingOpening(true);
+    try {
+      await stockService.addOpeningStock(product.code, {
+        qty: parsed.data.qty,
+        ...(parsed.data.unitCost !== undefined ? { unitCost: parsed.data.unitCost } : {}),
+        date: parsed.data.date,
+        notes: parsed.data.notes,
+      });
+      await queryClient.invalidateQueries();
+      setOpeningOpen(false);
+      showToast(`Added ${parsed.data.qty} ${product.unit} opening stock to ${product.name}`, 'success');
+    } catch (err) {
+      setOpenErr(err instanceof Error ? err.message : 'Unable to add opening stock');
+    } finally {
+      setSavingOpening(false);
     }
   };
 
@@ -262,6 +327,22 @@ export const ProductStockDetailPage: React.FC = () => {
               </span>
               <span className="font-label text-label-lg">Edit Product</span>
             </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenQty('1');
+                setOpenCost(product.purchasePrice > 0 ? String(product.purchasePrice) : '');
+                setOpenDate(todayIsoDate());
+                setOpenNotes('Opening product inventory balance');
+                setOpenErr(null);
+                setOpeningOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">inventory_2</span>
+              <span className="font-label text-label-lg">Add Opening Stock</span>
+            </button>
 
             <button
               type="button"
@@ -847,13 +928,19 @@ export const ProductStockDetailPage: React.FC = () => {
                         {m.balanceAfter} {product.unit}
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap no-print">
-                        {m.type === 'Adjustment' ? (
+                        {m.type === 'Adjustment' || m.type === 'Opening' ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => {
                                 setEditingAdj(m);
-                                setAdjQty(String(m.qtyOut || m.qtyIn || 1));
+                                setAdjQty(
+                                  String(
+                                    m.type === 'Opening'
+                                      ? m.qtyIn || 1
+                                      : m.qtyOut || m.qtyIn || 1,
+                                  ),
+                                );
                                 setAdjReason(m.partyOrDescription);
                                 setAdjDate(parseDisplayDateToIso(m.date) || todayIsoDate());
                                 setAdjErr(null);
@@ -951,12 +1038,128 @@ export const ProductStockDetailPage: React.FC = () => {
 
       {/* Stock Adjustment Modal */}
       <Modal
+        open={openingOpen}
+        onClose={() => setOpeningOpen(false)}
+        title={`Add Opening Stock — ${product.name}`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleOpeningSubmit} className="flex flex-col gap-4" noValidate>
+          {openErr && (
+            <div className="px-3 py-2 rounded bg-error-95 text-error-30 font-body text-body-sm">
+              {openErr}
+            </div>
+          )}
+
+          <div className="px-3.5 py-2.5 rounded bg-primary-99 border border-light-primary/25 font-body text-body-sm text-light-on-primary-container">
+            Brought-forward opening inventory adds stock immediately without updating any Supplier payable or Cash in Hand.
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="open-qty"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Opening Quantity ({product.unit})
+              </label>
+              <input
+                id="open-qty"
+                type="number"
+                min={0.01}
+                step="any"
+                value={openQty}
+                onChange={(e) => setOpenQty(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="open-cost"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Unit Cost (PKR, Optional)
+              </label>
+              <input
+                id="open-cost"
+                type="number"
+                min={0}
+                step="any"
+                value={openCost}
+                onChange={(e) => setOpenCost(e.target.value)}
+                placeholder={String(product.purchasePrice)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="open-date"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                As-of Date
+              </label>
+              <input
+                id="open-date"
+                type="date"
+                value={openDate}
+                onChange={(e) => setOpenDate(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="open-notes"
+                className="block font-label text-label-lg text-light-on-surface mb-1.5"
+              >
+                Notes
+              </label>
+              <input
+                id="open-notes"
+                type="text"
+                value={openNotes}
+                onChange={(e) => setOpenNotes(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+              />
+            </div>
+          </div>
+
+          <footer className="pt-3 border-t border-light-outline flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setOpeningOpen(false)}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant font-label text-label-lg cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingOpening}
+              className="px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-lg cursor-pointer disabled:opacity-60"
+            >
+              {savingOpening ? 'Saving...' : 'Save Opening Stock'}
+            </button>
+          </footer>
+        </form>
+      </Modal>
+
+      <Modal
         open={adjOpen}
         onClose={() => {
           setEditingAdj(null);
           setAdjOpen(false);
         }}
-        title={editingAdj ? `Edit Adjustment ${editingAdj.reference}` : 'Stock Adjustment'}
+        title={
+          editingAdj
+            ? editingAdj.type === 'Opening'
+              ? `Edit Opening Stock — ${product.name}`
+              : `Edit Adjustment ${editingAdj.reference}`
+            : 'Stock Adjustment'
+        }
         subtitle="Creates a recorded stock movement and audit entry."
         maxWidthClass="max-w-lg"
       >
@@ -994,7 +1197,7 @@ export const ProductStockDetailPage: React.FC = () => {
                 id="adj-direction"
                 type="text"
                 readOnly
-                value="Reduce Stock (−)"
+                value={editingAdj?.type === 'Opening' ? 'Opening Stock (+)' : 'Reduce Stock (−)'}
                 className="w-full px-3.5 py-2.5 rounded bg-light-background border border-light-outline text-light-on-surface-variant font-body text-body-md cursor-not-allowed"
               />
             </div>
@@ -1031,11 +1234,15 @@ export const ProductStockDetailPage: React.FC = () => {
                 onChange={(e) => setAdjReason(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
               >
+                <option value="Opening product inventory balance">
+                  Opening product inventory balance
+                </option>
                 <option value="Physical Count Correction">Physical Count Correction</option>
                 <option value="Damaged / Spoilage">Damaged / Spoilage</option>
                 <option value="Expired Stock">Expired Stock</option>
                 <option value="Sample / Promo">Sample / Promo</option>
                 {![
+                  'Opening product inventory balance',
                   'Physical Count Correction',
                   'Damaged / Spoilage',
                   'Expired Stock',

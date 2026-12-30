@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
-import { formatNumber, formatPKR } from '@/lib/formatters';
+import { formatNumber, formatPKR, todayIsoDate } from '@/lib/formatters';
 import { Commodity } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 
@@ -27,6 +27,8 @@ export const CommodityFormPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [kgPerMann, setKgPerMann] = useState('40');
   const [minAlertMann, setMinAlertMann] = useState('25');
+  const [openingMann, setOpeningMann] = useState('0');
+  const [openingDate, setOpeningDate] = useState(() => todayIsoDate());
   const [avgRate, setAvgRate] = useState('0');
   const [refSaleRate, setRefSaleRate] = useState('0');
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -40,6 +42,8 @@ export const CommodityFormPage: React.FC = () => {
       setDescription(existing.description || '');
       setKgPerMann(String(existing.kgPerMann));
       setMinAlertMann(String(existing.minAlertMann));
+      setOpeningMann(String(existing.openingMann ?? 0));
+      setOpeningDate(existing.openingDate || todayIsoDate());
       setAvgRate(String(existing.avgRatePerMann));
       setRefSaleRate(String(existing.refSaleRatePerMann));
     }
@@ -50,6 +54,10 @@ export const CommodityFormPage: React.FC = () => {
   const spreadDiff = sellVal - buyVal;
   const spreadPct = buyVal > 0 ? ((spreadDiff / buyVal) * 100).toFixed(1) : '0.0';
   const kgFactor = Math.max(1, Number(kgPerMann) || 40);
+  const openMannNum = Math.max(0, Number(openingMann) || 0);
+  const existingOpenMann = existing?.openingMann ?? 0;
+  const projectedMann =
+    isEdit && existing ? existing.availMann + (openMannNum - existingOpenMann) : openMannNum;
 
   const handleSave = async (andAnother: boolean) => {
     setErrMsg(null);
@@ -64,7 +72,9 @@ export const CommodityFormPage: React.FC = () => {
         variety: variety.trim() || 'Standard Grade',
         category,
         kgPerMann: kgFactor,
-        availMann: isEdit && existing ? existing.availMann : 0,
+        availMann: isEdit && existing ? existing.availMann : openMannNum,
+        openingMann: openMannNum,
+        ...(openMannNum > 0 || isEdit ? { openingDate } : {}),
         minAlertMann: Math.max(0, Number(minAlertMann) || 0),
         avgRatePerMann: Math.max(0, buyVal),
         refSaleRatePerMann: Math.max(0, sellVal),
@@ -82,8 +92,17 @@ export const CommodityFormPage: React.FC = () => {
       setName('');
       setVariety('');
       setDescription('');
+      setOpeningMann('0');
+      setOpeningDate(todayIsoDate());
     } else {
-      showToast(`Commodity "${name}" added to catalog! Add stock via Aarat Purchases.`, 'success');
+      showToast(
+        isEdit
+          ? `Commodity "${name}" updated!`
+          : openMannNum > 0
+            ? `Commodity "${name}" saved with ${formatNumber(openMannNum, 2)} Mann opening stock!`
+            : `Commodity "${name}" added to catalog!`,
+        'success',
+      );
       navigate('/aarat/commodities');
     }
   };
@@ -113,8 +132,8 @@ export const CommodityFormPage: React.FC = () => {
             </div>
             <p className="font-body text-body-md text-light-on-surface-variant">
               {isEdit
-                ? 'Update commodity name, conversion settings, or low-stock threshold without altering current stock.'
-                : 'Register an Aarat commodity in the separate commodity stock pool.'}
+                ? 'Update commodity details, rates, or brought-forward opening stock.'
+                : 'Register an Aarat commodity and optionally record existing opening stock.'}
             </p>
           </div>
         </div>
@@ -389,24 +408,81 @@ export const CommodityFormPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Catalog Stock Policy Notice */}
+        {/* Section D: Opening Stock (Brought Forward) */}
         <section
-          aria-label="Stock Policy Notice"
-          className="bg-primary-99 border border-light-primary/25 rounded-md p-5 flex items-start gap-3"
+          aria-label="Opening Stock"
+          className="bg-light-surface border border-light-outline rounded-md p-6 flex flex-col gap-5"
         >
-          <span className="material-symbols-outlined text-[20px] text-light-primary mt-0.5">
-            grain
-          </span>
-          <div className="flex flex-col gap-1">
-            <span className="font-headline text-headline-sm text-light-on-primary-container">
-              Commodity Stock Increases Only via Aarat Purchases
-            </span>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              {isEdit
-                ? `Editing commodity catalog details will not overwrite current stock (${formatNumber(existing?.availMann ?? 0, 2)} Mann). Record an Aarat Purchase to add stock.`
-                : 'New commodities start at 0 Mann and immediately appear in the Aarat Purchases commodity dropdown.'}
-            </p>
+          <header className="pb-3 border-b border-light-outline flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-headline text-headline-md text-light-on-surface">
+                Opening Stock (Brought Forward)
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Enter existing crop stock on hand without recording a farmer purchase (does not affect Farmer Khata or Cash in Hand).
+              </p>
+            </div>
+            {isEdit && existing && (
+              <span className="px-3 py-1 rounded-full bg-secondary-95 text-light-on-secondary-container font-label text-label-md tabular-nums">
+                Current Available: {formatNumber(existing.availMann, 2)} Mann
+              </span>
+            )}
+          </header>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="cmd-opening-mann"
+                className="font-label text-label-lg text-light-on-surface"
+              >
+                Opening Stock (Mann)
+              </label>
+              <input
+                id="cmd-opening-mann"
+                type="number"
+                min={0}
+                step="0.01"
+                value={openingMann}
+                onChange={(e) => setOpeningMann(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
+              />
+              <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                Equivalent: {formatNumber(Math.round(openMannNum * kgFactor))} KG ({kgFactor} KG/Mann)
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="cmd-opening-date"
+                className="font-label text-label-lg text-light-on-surface"
+              >
+                Opening As-of Date
+              </label>
+              <input
+                id="cmd-opening-date"
+                type="date"
+                value={openingDate}
+                onChange={(e) => setOpeningDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+              />
+            </div>
           </div>
+
+          {isEdit && existing && (
+            <div className="px-4 py-3 rounded bg-primary-99 border border-light-primary/25 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Changing opening stock adjusts live commodity inventory automatically without touching farmer balances.
+              </span>
+              <span
+                className={`font-label text-label-md tabular-nums ${
+                  projectedMann < 0 ? 'text-error-30' : 'text-agriculture-green'
+                }`}
+              >
+                Projected Stock: {formatNumber(projectedMann, 2)} Mann (
+                {formatNumber(Math.round(projectedMann * kgFactor))} KG)
+              </span>
+            </div>
+          )}
         </section>
 
         {/* Form Actions */}
