@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { purchaseService } from '@/services/purchaseService';
-import { KhataLedgerEntry, PaymentMethod } from '@/types/domain';
+import { KhataLedgerEntry, PageSizeOption, PaymentMethod } from '@/types/domain';
 import { formatPKR, parseDisplayDateToIso, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { paymentSchema, supplierPartySchema } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
@@ -63,7 +63,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
     ref: '',
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
 
   const [payOpen, setPayOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -98,10 +98,40 @@ export const SupplierKhataDetailPage: React.FC = () => {
     queryFn: () => khataService.getSupplier(code),
   });
 
-  const { data: entries = [] } = useQuery({
-    queryKey: ['khata-entries', 'supplier', supplier?.code ?? code],
-    queryFn: () => khataService.listLedgerEntries('supplier', supplier?.code ?? code),
+  const supplierCodeParam = supplier?.code ?? code;
+
+  useEffect(() => {
+    setPage(1);
+  }, [supplierCodeParam, refSearch, appliedFilters]);
+
+  const { data: ledgerPage } = useQuery({
+    queryKey: [
+      'khata-entries',
+      'supplier',
+      'paginated',
+      supplierCodeParam,
+      page,
+      pageSize,
+      refSearch,
+      appliedFilters,
+    ],
+    queryFn: () =>
+      khataService.listSupplierLedgerPaginated(supplierCodeParam, {
+        page,
+        limit: pageSize,
+        from: appliedFilters.from,
+        to: appliedFilters.to,
+        type: appliedFilters.type,
+        search: refSearch || appliedFilters.ref,
+      }),
     enabled: Boolean(supplier || code),
+    placeholderData: keepPreviousData,
+  });
+
+  const { data: entries = [] } = useQuery({
+    queryKey: ['khata-entries', 'supplier', supplierCodeParam],
+    queryFn: () => khataService.listLedgerEntries('supplier', supplierCodeParam),
+    enabled: Boolean(supplier || code) && printOpen,
   });
 
   const { data: allPurchases = [] } = useQuery({
@@ -181,7 +211,8 @@ export const SupplierKhataDetailPage: React.FC = () => {
     }
   }, [openEditOnMount, supplier]);
 
-  const pagedEntries = filteredEntries.slice((page - 1) * pageSize, page * pageSize);
+  const pagedEntries = ledgerPage?.items ?? [];
+  const totalLedgerEntries = ledgerPage?.total ?? 0;
 
   if (loadingSupplier) {
     return (
@@ -202,16 +233,11 @@ export const SupplierKhataDetailPage: React.FC = () => {
     );
   }
 
-  const totalPurchases = entries
-    .filter((e) => e.reference.startsWith('PUR'))
-    .reduce((s, e) => s + e.credit, 0);
-  const totalPayments = entries.reduce((s, e) => s + e.debit, 0);
-  const sumDebit = filteredEntries.reduce((s, e) => s + e.debit, 0);
-  const sumCredit = filteredEntries.reduce((s, e) => s + e.credit, 0);
-  const closingBalance =
-    filteredEntries.length > 0
-      ? filteredEntries[filteredEntries.length - 1].runningBalance
-      : supplier.currentBalance;
+  const totalPurchases = ledgerPage?.summary?.totalPurchases ?? 0;
+  const totalPayments = ledgerPage?.summary?.totalPayments ?? 0;
+  const sumDebit = ledgerPage?.summary?.sumDebit ?? 0;
+  const sumCredit = ledgerPage?.summary?.sumCredit ?? 0;
+  const closingBalance = ledgerPage?.summary?.closingBalance ?? supplier.currentBalance;
 
   const parsedPayNum = Math.max(0, Number(payAmt) || 0);
   const remAfterPay = Math.max(0, unbilledOpening - parsedPayNum);
@@ -332,7 +358,13 @@ export const SupplierKhataDetailPage: React.FC = () => {
                   <span>{supplier.status}</span>
                 </span>
               </div>
-              <p className="font-body text-body-md text-light-on-surface-variant">
+              <p className="font-label text-label-md text-light-on-surface flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-light-primary">
+                  location_on
+                </span>
+                <span>{supplier.address || 'No location specified'}</span>
+              </p>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
                 Supplier Account Statement
               </p>
             </div>
@@ -526,7 +558,11 @@ export const SupplierKhataDetailPage: React.FC = () => {
 
         <article
           className={`h-full bg-light-surface border rounded-md p-4 flex flex-col justify-between gap-2 ${
-            supplier.currentBalance < 0 ? 'border-agriculture-green/60' : 'border-harvest-amber/60'
+            supplier.currentBalance < 0
+              ? 'border-agriculture-green/60'
+              : supplier.currentBalance > 0
+                ? 'border-error/50'
+                : 'border-light-outline'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
@@ -537,7 +573,9 @@ export const SupplierKhataDetailPage: React.FC = () => {
               className={`w-8 h-8 rounded flex items-center justify-center shrink-0 ${
                 supplier.currentBalance < 0
                   ? 'bg-secondary-95 text-agriculture-green'
-                  : 'bg-tertiary-95 text-light-on-tertiary-container'
+                  : supplier.currentBalance > 0
+                    ? 'bg-error-95 text-error-30'
+                    : 'bg-light-surface-variant text-light-on-surface-variant'
               }`}
             >
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
@@ -546,7 +584,11 @@ export const SupplierKhataDetailPage: React.FC = () => {
           <div className="flex flex-col gap-0.5">
             <span
               className={`font-metric text-metric-lg tabular-nums ${
-                supplier.currentBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+                supplier.currentBalance < 0
+                  ? 'text-agriculture-green'
+                  : supplier.currentBalance > 0
+                    ? 'text-error-30'
+                    : 'text-light-on-surface-variant'
               }`}
             >
               {supplier.currentBalance < 0
@@ -744,7 +786,11 @@ export const SupplierKhataDetailPage: React.FC = () => {
                     </td>
                     <td
                       className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
-                        e.runningBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+                        e.runningBalance < 0
+                          ? 'text-agriculture-green'
+                          : e.runningBalance > 0
+                            ? 'text-error-30'
+                            : 'text-light-on-surface'
                       }`}
                     >
                       {e.runningBalance < 0
@@ -780,7 +826,11 @@ export const SupplierKhataDetailPage: React.FC = () => {
                 </td>
                 <td
                   className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
-                    closingBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+                    closingBalance < 0
+                      ? 'text-agriculture-green'
+                      : closingBalance > 0
+                        ? 'text-error-30'
+                        : 'text-light-on-surface'
                   }`}
                 >
                   {closingBalance < 0
@@ -802,7 +852,7 @@ export const SupplierKhataDetailPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filteredEntries.length}
+          totalItems={totalLedgerEntries}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}

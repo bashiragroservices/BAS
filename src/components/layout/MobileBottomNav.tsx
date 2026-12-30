@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { AARAT_LINKS, DASHBOARD_LINK, NavItem, STORE_LINKS, isNavItemActive } from './navItems';
+import {
+  AARAT_LINKS,
+  BRANCH_LINKS,
+  DASHBOARD_LINK,
+  NavItem,
+  PAYROLL_LINKS,
+  STORE_LINKS,
+  isNavItemActive,
+} from './navItems';
 
 const PRIMARY_TABS: Array<{ label: string; item: NavItem; isOverview?: boolean }> = [
   { label: 'Home', item: DASHBOARD_LINK, isOverview: true },
@@ -120,6 +128,8 @@ export const MobileBottomNav: React.FC = () => {
               {renderSheetGroup('Overview', [DASHBOARD_LINK], true)}
               {renderSheetGroup('Agriculture Store', STORE_LINKS)}
               {renderSheetGroup('Aarat Trading', AARAT_LINKS)}
+              {renderSheetGroup('Staff & Payroll', PAYROLL_LINKS)}
+              {renderSheetGroup('Branch Network', BRANCH_LINKS)}
 
               <a
                 href="https://hamidsaifullah.vercel.app/"

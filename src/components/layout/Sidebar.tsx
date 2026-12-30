@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { AARAT_LINKS, DASHBOARD_LINK, NavItem, STORE_LINKS, isNavItemActive } from './navItems';
+import {
+  AARAT_LINKS,
+  BRANCH_LINKS,
+  DASHBOARD_LINK,
+  NavItem,
+  PAYROLL_LINKS,
+  STORE_LINKS,
+  isNavItemActive,
+} from './navItems';
 
 interface SidebarProps {
   desktopCollapsed: boolean;
@@ -10,6 +18,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ desktopCollapsed }) => {
   const { pathname } = useLocation();
   const [storeOpen, setStoreOpen] = useState(true);
   const [aaratOpen, setAaratOpen] = useState(true);
+  const [payrollOpen, setPayrollOpen] = useState(true);
+  const [branchesOpen, setBranchesOpen] = useState(true);
 
   const renderLink = (item: NavItem, isOverview = false) => {
     const active = isNavItemActive(pathname, item, isOverview);
@@ -143,6 +153,62 @@ export const Sidebar: React.FC<SidebarProps> = ({ desktopCollapsed }) => {
             </button>
             <div id="nav-aarat" className={`${aaratOpen ? 'flex' : 'hidden'} flex-col gap-0.5 mt-1`}>
               {AARAT_LINKS.map((item) => renderLink(item))}
+            </div>
+          </div>
+
+          {/* Group: STAFF & PAYROLL */}
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              data-nav-toggle="nav-payroll"
+              aria-expanded={payrollOpen}
+              onClick={() => setPayrollOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-1 text-light-sidebar-muted hover:text-light-on-sidebar transition-colors duration-state-change cursor-pointer"
+            >
+              <span
+                data-design-text-token="label-sm"
+                className="font-label text-label-sm uppercase tracking-wider"
+              >
+                Staff &amp; Payroll
+              </span>
+              <span
+                className={`material-symbols-outlined text-[16px] transition-transform duration-state-change ${
+                  payrollOpen ? '' : '-rotate-90'
+                }`}
+              >
+                expand_more
+              </span>
+            </button>
+            <div id="nav-payroll" className={`${payrollOpen ? 'flex' : 'hidden'} flex-col gap-0.5 mt-1`}>
+              {PAYROLL_LINKS.map((item) => renderLink(item))}
+            </div>
+          </div>
+
+          {/* Group: BRANCH NETWORK */}
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              data-nav-toggle="nav-branches"
+              aria-expanded={branchesOpen}
+              onClick={() => setBranchesOpen((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-1 text-light-sidebar-muted hover:text-light-on-sidebar transition-colors duration-state-change cursor-pointer"
+            >
+              <span
+                data-design-text-token="label-sm"
+                className="font-label text-label-sm uppercase tracking-wider"
+              >
+                Branch Network
+              </span>
+              <span
+                className={`material-symbols-outlined text-[16px] transition-transform duration-state-change ${
+                  branchesOpen ? '' : '-rotate-90'
+                }`}
+              >
+                expand_more
+              </span>
+            </button>
+            <div id="nav-branches" className={`${branchesOpen ? 'flex' : 'hidden'} flex-col gap-0.5 mt-1`}>
+              {BRANCH_LINKS.map((item) => renderLink(item))}
             </div>
           </div>
         </nav>

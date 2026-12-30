@@ -125,15 +125,27 @@ const CommodityFormPage = React.lazy(() =>
   })),
 );
 
-// Aarat — Sales
-const AaratSalesPage = React.lazy(() =>
-  import('@/features/aarat/sales/AaratSalesPage').then((m) => ({
-    default: m.AaratSalesPage,
+// Staff & Payroll
+const PayrollPage = React.lazy(() =>
+  import('@/features/payroll/PayrollPage').then((m) => ({
+    default: m.PayrollPage,
   })),
 );
-const AaratSaleFormPage = React.lazy(() =>
-  import('@/features/aarat/sales/AaratSaleFormPage').then((m) => ({
-    default: m.AaratSaleFormPage,
+const EmployeePayrollDetailPage = React.lazy(() =>
+  import('@/features/payroll/EmployeePayrollDetailPage').then((m) => ({
+    default: m.EmployeePayrollDetailPage,
+  })),
+);
+
+// Branch Network
+const BranchesPage = React.lazy(() =>
+  import('@/features/branches/BranchesPage').then((m) => ({
+    default: m.BranchesPage,
+  })),
+);
+const BranchDetailPage = React.lazy(() =>
+  import('@/features/branches/BranchDetailPage').then((m) => ({
+    default: m.BranchDetailPage,
   })),
 );
 
@@ -220,11 +232,19 @@ export const AppRoutes: React.FC = () => {
             <Route path="/aarat/commodities/:code" element={<CommodityDetailPage />} />
             <Route path="/aarat/commodities/:code/edit" element={<CommodityFormPage />} />
 
-            {/* Aarat Trading — Sales */}
-            <Route path="/aarat/sales" element={<AaratSalesPage />} />
-            <Route path="/aarat/sales/new" element={<AaratSaleFormPage />} />
-            <Route path="/aarat/sales/:id" element={<AaratSalesPage />} />
-            <Route path="/aarat/sales/:id/edit" element={<AaratSaleFormPage />} />
+            {/* Aarat Trading — Sales (Unified into /sales) */}
+            <Route path="/aarat/sales" element={<Navigate to="/sales?division=aarat" replace />} />
+            <Route path="/aarat/sales/new" element={<Navigate to="/sales/new?source=aarat" replace />} />
+            <Route path="/aarat/sales/:id" element={<Navigate to="/sales" replace />} />
+            <Route path="/aarat/sales/:id/edit" element={<Navigate to="/sales" replace />} />
+
+            {/* Staff & Payroll */}
+            <Route path="/payroll" element={<PayrollPage />} />
+            <Route path="/payroll/:code" element={<EmployeePayrollDetailPage />} />
+
+            {/* Branch Network */}
+            <Route path="/branches" element={<BranchesPage />} />
+            <Route path="/branches/:code" element={<BranchDetailPage />} />
           </Route>
         </Route>
 

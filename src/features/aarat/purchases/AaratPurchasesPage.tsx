@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatNumber, formatPKR } from '@/lib/formatters';
-import { AaratPurchase } from '@/types/domain';
+import { AaratPurchase, PageSizeOption } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
@@ -21,7 +21,7 @@ export const AaratPurchasesPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
   const [deleteTarget, setDeleteTarget] = useState<AaratPurchase | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
@@ -42,72 +42,59 @@ export const AaratPurchasesPage: React.FC = () => {
     }
   };
 
-  const { data: purchases = [] } = useQuery({
-    queryKey: ['aarat-purchases'],
-    queryFn: () => aaratService.listPurchases(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, commodityFilter, farmerFilter, payFilter, statusFilter, sortBy]);
+
+  const { data: purchasePage } = useQuery({
+    queryKey: [
+      'aarat-purchases',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      commodityFilter,
+      farmerFilter,
+      payFilter,
+      statusFilter,
+      sortBy,
+    ],
+    queryFn: () =>
+      aaratService.listPurchasesPaginated({
+        page,
+        limit: pageSize,
+        search,
+        commodity: commodityFilter,
+        farmer: farmerFilter,
+        paymentStatus: payFilter,
+        status: statusFilter,
+        sortBy,
+      }),
+    placeholderData: keepPreviousData,
   });
+
+  const paged = purchasePage?.items ?? [];
+  const totalCount = purchasePage?.total ?? 0;
+  const summary = purchasePage?.summary ?? {
+    totalNet: 0,
+    totalPaid: 0,
+    remaining: 0,
+    totalNetMann: 0,
+    commodities: [] as string[],
+    farmers: [] as string[],
+  };
+  const commodities = summary.commodities;
+  const farmers = summary.farmers;
 
   const getTotals = (p: AaratPurchase) => {
     const ded = p.deductions.reduce((s, d) => s + d.amount, 0);
     const net = Math.max(0, p.grossAmount - ded);
-    const rem = Math.max(0, net - p.paidAmount);
-    const payStatus = p.paidAmount === 0 ? 'Unpaid' : rem === 0 ? 'Paid' : 'Partially Paid';
-    return { ded, net, rem, payStatus };
+    const advAdj = p.advanceAdjusted ?? 0;
+    const settled = advAdj + p.paidAmount;
+    const rem = Math.max(0, net - settled);
+    const payStatus = settled === 0 ? 'Unpaid' : rem === 0 ? 'Paid' : 'Partially Paid';
+    return { ded, net, advAdj, settled, rem, payStatus };
   };
-
-  const summary = useMemo(() => {
-    const active = purchases.filter((p) => p.status !== 'Reversed');
-    let totalNet = 0;
-    let totalPaid = 0;
-    let totalNetMann = 0;
-    active.forEach((p) => {
-      const t = getTotals(p);
-      totalNet += t.net;
-      totalPaid += p.paidAmount;
-      totalNetMann += p.netWeightKg / 40;
-    });
-    return {
-      totalNet,
-      totalPaid,
-      remaining: Math.max(0, totalNet - totalPaid),
-      totalNetMann,
-    };
-  }, [purchases]);
-
-  const commodities = useMemo(
-    () => Array.from(new Set(purchases.map((p) => p.commodityName))),
-    [purchases],
-  );
-  const farmers = useMemo(
-    () => Array.from(new Set(purchases.map((p) => p.farmerName))),
-    [purchases],
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = purchases.filter((p) => {
-      const t = getTotals(p);
-      const okQ =
-        !q ||
-        p.id.toLowerCase().includes(q) ||
-        p.farmerName.toLowerCase().includes(q) ||
-        p.commodityName.toLowerCase().includes(q);
-      const okC = commodityFilter === 'all' || p.commodityName === commodityFilter;
-      const okF = farmerFilter === 'all' || p.farmerName === farmerFilter;
-      const okP = payFilter === 'all' || t.payStatus === payFilter;
-      const okS = statusFilter === 'all' || p.status === statusFilter;
-      return okQ && okC && okF && okP && okS;
-    });
-
-    if (sortBy === 'net-desc') return [...list].sort((a, b) => getTotals(b).net - getTotals(a).net);
-    if (sortBy === 'rem-desc') return [...list].sort((a, b) => getTotals(b).rem - getTotals(a).rem);
-    return list;
-  }, [purchases, search, commodityFilter, farmerFilter, payFilter, statusFilter, sortBy]);
-
-  const paged = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize],
-  );
 
   const clearFilters = () => {
     setSearch('');
@@ -153,10 +140,11 @@ export const AaratPurchasesPage: React.FC = () => {
       >
         <div className="flex flex-col gap-1">
           <h1 className="font-headline text-headline-lg text-light-on-surface">
-            Aarat Purchases
+            Crop Arrivals (Aarat Purchases)
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Browse farmer commodity purchases, weight calculations, deductions and payable balances.
+            Receive harvested farmer crops, reconcile prior advances, and add crop stock to Aarat
+            Storage.
           </p>
         </div>
 
@@ -171,7 +159,7 @@ export const AaratPurchasesPage: React.FC = () => {
             >
               agriculture
             </span>
-            <span className="font-label text-label-lg">Farmers Khata</span>
+            <span className="font-label text-label-lg">Farmers</span>
           </Link>
           <Link
             to="/aarat/purchases/new"
@@ -180,7 +168,7 @@ export const AaratPurchasesPage: React.FC = () => {
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               add
             </span>
-            <span className="font-label text-label-lg">New Aarat Purchase</span>
+            <span className="font-label text-label-lg">Record Crop Arrival</span>
           </Link>
         </div>
       </section>
@@ -379,7 +367,7 @@ export const AaratPurchasesPage: React.FC = () => {
             </p>
           </div>
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Showing {filtered.length} of {purchases.length} Aarat purchases
+            Showing {paged.length} of {totalCount} Aarat purchases
           </span>
         </header>
 
@@ -539,7 +527,7 @@ export const AaratPurchasesPage: React.FC = () => {
                       </td>
                       <td
                         className={`px-4 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
-                          t.rem > 0 ? 'text-tertiary-40' : 'text-light-on-secondary-container'
+                          t.rem > 0 ? 'text-error-30' : 'text-agriculture-green'
                         }`}
                       >
                         {formatPKR(t.rem)}
@@ -603,7 +591,7 @@ export const AaratPurchasesPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalCount}
           currentPage={page}
           pageSize={pageSize}
           onPageChange={setPage}

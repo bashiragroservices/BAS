@@ -5,6 +5,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { dashboardService } from '@/services/dashboardService';
 import { khataService } from '@/services/khataService';
+import { aaratService } from '@/services/aaratService';
+import { payrollService } from '@/services/payrollService';
+import { branchService } from '@/services/branchService';
 import { formatPKR } from '@/lib/formatters';
 import { Modal } from '@/components/ui/Modal';
 
@@ -83,6 +86,24 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
     enabled: isAuthenticated,
   });
 
+  const { data: employees = [] } = useQuery({
+    queryKey: ['payroll-employees'],
+    queryFn: () => payrollService.listEmployees(),
+    enabled: isAuthenticated,
+  });
+
+  const { data: farmers = [] } = useQuery({
+    queryKey: ['farmers'],
+    queryFn: () => aaratService.listFarmers(),
+    enabled: isAuthenticated,
+  });
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => branchService.list(),
+    enabled: isAuthenticated,
+  });
+
   const searchResults = useMemo(() => {
     const raw = searchQuery.trim().toLowerCase();
     if (!raw) return [];
@@ -94,31 +115,107 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
       (digits.length >= 2 && (phone || '').replace(/\D/g, '').includes(digits));
 
     const matchedCustomers = customers
-      .filter((c) => matches(c.name, c.phone, c.code))
-      .map((c) => ({
-        type: 'Customer' as const,
-        code: c.code,
-        initials: c.initials,
-        name: c.name,
-        phone: c.phone,
-        balance: c.storeBalance + c.aaratBalance,
-        to: `/customers-khata/${c.code}`,
-      }));
+      .filter(
+        (c) =>
+          matches(c.name, c.phone, c.code) || (c.address || '').toLowerCase().includes(raw),
+      )
+      .map((c) => {
+        const balance = c.storeBalance + c.aaratBalance;
+        return {
+          type: 'Customer' as const,
+          code: c.code,
+          initials: c.initials,
+          name: c.name,
+          location: c.address,
+          phone: c.phone,
+          balance,
+          balanceStatus: balance > 0 ? ('receivable' as const) : balance < 0 ? ('payable' as const) : ('settled' as const),
+          to: `/customers-khata/${c.code}`,
+        };
+      });
 
     const matchedSuppliers = suppliers
-      .filter((s) => matches(s.name, s.phone, s.code))
+      .filter(
+        (s) =>
+          matches(s.name, s.phone, s.code) || (s.address || '').toLowerCase().includes(raw),
+      )
       .map((s) => ({
         type: 'Supplier' as const,
         code: s.code,
         initials: s.initials,
         name: s.name,
+        location: s.address,
         phone: s.phone,
         balance: s.currentBalance,
+        balanceStatus:
+          s.currentBalance > 0 ? ('payable' as const) : s.currentBalance < 0 ? ('receivable' as const) : ('settled' as const),
         to: `/suppliers-khata/${s.code}`,
       }));
 
-    return [...matchedCustomers, ...matchedSuppliers].slice(0, 12);
-  }, [searchQuery, customers, suppliers]);
+    const matchedFarmers = farmers
+      .filter(
+        (f) =>
+          matches(f.name, f.phone, f.code) || (f.village || '').toLowerCase().includes(raw),
+      )
+      .map((f) => ({
+        type: 'Farmer' as const,
+        code: f.code,
+        initials: f.initials,
+        name: f.name,
+        location: f.village,
+        phone: f.phone,
+        balance: f.currentPayable,
+        balanceStatus:
+          f.currentPayable < 0 ? ('receivable' as const) : f.currentPayable > 0 ? ('payable' as const) : ('settled' as const),
+        to: `/aarat/farmers/${f.code}`,
+      }));
+
+    const matchedEmployees = employees
+      .filter(
+        (e) =>
+          matches(e.name, e.phone, e.code) || (e.address || '').toLowerCase().includes(raw),
+      )
+      .map((e) => ({
+        type: 'Employee' as const,
+        code: e.code,
+        initials: e.initials,
+        name: e.name,
+        location: e.address || e.branchName || 'Head Office',
+        phone: e.phone,
+        balance: e.currentBalance,
+        balanceStatus:
+          e.currentBalance < 0 ? ('receivable' as const) : e.currentBalance > 0 ? ('payable' as const) : ('settled' as const),
+        to: `/payroll/${e.code}`,
+      }));
+
+    const matchedBranches = branches
+      .filter(
+        (b) =>
+          matches(b.name, b.phone, b.code) ||
+          b.managerName.toLowerCase().includes(raw) ||
+          b.address.toLowerCase().includes(raw),
+      )
+      .map((b) => ({
+        type: 'Branch' as const,
+        code: b.code,
+        initials: b.initials,
+        name: b.name,
+        location: b.address,
+        phone: b.phone || b.managerName,
+        balance: b.currentBalance,
+        balanceStatus:
+          b.currentBalance > 0 ? ('receivable' as const) : b.currentBalance < 0 ? ('payable' as const) : ('settled' as const),
+        to: `/branches/${b.code}`,
+      }));
+
+    return [
+      ...matchedCustomers,
+      ...matchedSuppliers,
+      ...matchedFarmers,
+      ...matchedEmployees,
+      ...matchedBranches,
+    ].slice(0, 12);
+  }, [searchQuery, customers, suppliers, farmers, employees, branches]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -169,17 +266,17 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
                       {item.type}
                     </span>
                   </div>
-                  <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums truncate">
-                    {item.phone || 'No phone'} · {item.code}
+                  <span className="font-body text-body-sm text-light-on-surface-variant truncate">
+                    {item.location || 'No location'} · {item.phone || 'No phone'} · {item.code}
                   </span>
                 </div>
               </div>
               <span
                 className={`font-label text-label-sm tabular-nums shrink-0 ${
-                  item.balance < 0
+                  item.balanceStatus === 'receivable'
                     ? 'text-agriculture-green'
-                    : item.balance > 0
-                      ? 'text-tertiary-40'
+                    : item.balanceStatus === 'payable'
+                      ? 'text-error-30'
                       : 'text-light-on-surface-variant'
                 }`}
               >
@@ -220,6 +317,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
     else if (q.includes('cust')) navigate('/customers-khata');
     else if (q.includes('seed') || q.includes('urea') || q.includes('dap') || q.includes('stock'))
       navigate('/stock');
+    else if (q.includes('pay') || q.includes('sal') || q.includes('emp'))
+      navigate('/payroll');
+    else if (q.includes('branch') || q.includes('brn')) navigate('/branches');
     else {
       showToast(
         `No customer or supplier found for "${searchQuery.trim()}"`,
@@ -426,7 +526,15 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ sidebarCollapsed, onToggle
                         return (
                           <li
                             key={item.id}
-                            className="px-4 py-3 hover:bg-light-surface-variant/60 transition-colors duration-state-change flex items-start gap-3"
+                            onClick={() => {
+                              if (item.targetRoute) {
+                                setOpenMenu(null);
+                                navigate(item.targetRoute);
+                              }
+                            }}
+                            className={`px-4 py-3 hover:bg-light-surface-variant/60 transition-colors duration-state-change flex items-start gap-3 ${
+                              item.targetRoute ? 'cursor-pointer' : ''
+                            }`}
                           >
                             <span
                               className={`w-8 h-8 rounded flex items-center justify-center shrink-0 mt-0.5 ${iconStyle}`}

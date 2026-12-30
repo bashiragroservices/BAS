@@ -1,13 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatPKR } from '@/lib/formatters';
-import { Farmer } from '@/types/domain';
+import { Farmer, PageSizeOption } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
+import { FarmerAdvanceModal } from './FarmerAdvanceModal';
 
 export const FarmersKhataPage: React.FC = () => {
   const navigate = useNavigate();
@@ -15,11 +16,12 @@ export const FarmersKhataPage: React.FC = () => {
   const { showToast } = useToast();
 
   const [search, setSearch] = useState('');
-  const [balanceFilter, setBalanceFilter] = useState<'all' | 'due' | 'zero'>('all');
+  const [balanceFilter, setBalanceFilter] = useState<'all' | 'advance' | 'due' | 'zero'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive'>('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
+  const [advanceFarmer, setAdvanceFarmer] = useState<Farmer | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Farmer | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
@@ -40,37 +42,43 @@ export const FarmersKhataPage: React.FC = () => {
     }
   };
 
-  const { data: farmers = [] } = useQuery({
-    queryKey: ['farmers'],
-    queryFn: () => aaratService.listFarmers(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, balanceFilter, statusFilter, dateFilter]);
+
+  const { data: farmerPage } = useQuery({
+    queryKey: [
+      'farmers',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      balanceFilter,
+      statusFilter,
+      dateFilter,
+    ],
+    queryFn: () =>
+      aaratService.listFarmersPaginated({
+        page,
+        limit: pageSize,
+        search,
+        balance: balanceFilter,
+        status: statusFilter,
+        date: dateFilter,
+      }),
+    placeholderData: keepPreviousData,
   });
 
-  const summary = useMemo(() => {
-    const totalPayable = farmers.reduce((s, f) => s + f.currentPayable, 0);
-    const dueCount = farmers.filter((f) => f.currentPayable > 0).length;
-    const settledCount = farmers.filter((f) => f.currentPayable === 0).length;
-    return { count: farmers.length, totalPayable, dueCount, settledCount };
-  }, [farmers]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return farmers.filter((f) => {
-      const okQ =
-        !q ||
-        f.name.toLowerCase().includes(q) ||
-        f.phone.includes(q) ||
-        f.village.toLowerCase().includes(q) ||
-        f.code.toLowerCase().includes(q);
-      const okBal =
-        balanceFilter === 'all' ||
-        (balanceFilter === 'due' ? f.currentPayable > 0 : f.currentPayable === 0);
-      const okSt = statusFilter === 'all' || f.status === statusFilter;
-      const okDt = !dateFilter || f.isoDate === dateFilter;
-      return okQ && okBal && okSt && okDt;
-    });
-  }, [farmers, search, balanceFilter, statusFilter, dateFilter]);
-
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const paged = farmerPage?.items ?? [];
+  const totalFarmersCount = farmerPage?.total ?? 0;
+  const summary = farmerPage?.summary ?? {
+    count: 0,
+    totalAdvanceReceivable: 0,
+    totalPayable: 0,
+    totalAdvancedAllTime: 0,
+    advanceCount: 0,
+    dueCount: 0,
+  };
 
   return (
     <>
@@ -80,19 +88,31 @@ export const FarmersKhataPage: React.FC = () => {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div className="flex flex-col gap-1">
-          <h1 className="font-headline text-headline-lg text-light-on-surface">Farmers Khata</h1>
+          <h1 className="font-headline text-headline-lg text-light-on-surface">
+            Farmers
+          </h1>
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Manage farmer profiles, commodity payables, and payment settlements.
+            Manage farmer cash advances, Seed/Fertilizer/Pesticide issues from store, and harvest
+            crop settlements.
           </p>
         </div>
 
-        <Link
-          to="/aarat/farmers/new"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 whitespace-nowrap transition-colors duration-state-change self-start sm:self-auto"
-        >
-          <span className="material-symbols-outlined text-[18px]">add</span>
-          <span className="font-label text-label-lg">Add Farmer</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <Link
+            to="/aarat/purchases/new"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant whitespace-nowrap transition-colors duration-state-change"
+          >
+            <span className="material-symbols-outlined text-[18px] text-light-primary">scale</span>
+            <span className="font-label text-label-lg">Receive Crop Arrival</span>
+          </Link>
+          <Link
+            to="/aarat/farmers/new"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 whitespace-nowrap transition-colors duration-state-change"
+          >
+            <span className="material-symbols-outlined text-[18px]">add</span>
+            <span className="font-label text-label-lg">Add Farmer</span>
+          </Link>
+        </div>
       </section>
 
       {/* 4 Summary KPI Cards */}
@@ -103,7 +123,7 @@ export const FarmersKhataPage: React.FC = () => {
         <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Total Farmers
+              Registered Farmers
             </span>
             <div className="w-8 h-8 rounded bg-primary-95 text-light-on-primary-container flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">agriculture</span>
@@ -114,26 +134,53 @@ export const FarmersKhataPage: React.FC = () => {
               {summary.count}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Registered Aarat growers
+              {summary.advanceCount} holding advances · {summary.dueCount} payable
             </span>
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex flex-col justify-between gap-2">
+        <article className="h-full bg-light-surface border border-agriculture-green/50 rounded-md p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface">
-              Total Farmer Payable
+              Advances Receivable (Took More)
             </span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded bg-secondary-95 text-agriculture-green flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">outbound</span>
+            </div>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="font-metric text-metric-lg text-agriculture-green tabular-nums">
+              {formatPKR(summary.totalAdvanceReceivable)}
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface-variant">
+              Farmers owe cash/items against crop
+            </span>
+          </div>
+        </article>
+
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex flex-col justify-between gap-2 ${
+            summary.totalPayable > 0 ? 'border-error/50' : 'border-light-outline'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Crop Payables Due (Took Less)
+            </span>
+            <div className="w-8 h-8 rounded bg-error-95 text-error-30 flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
+            <span
+              className={`font-metric text-metric-lg tabular-nums ${
+                summary.totalPayable > 0 ? 'text-error-30' : 'text-light-on-surface'
+              }`}
+            >
               {formatPKR(summary.totalPayable)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Amount owed to farmers
+              Net amount owed to farmers
             </span>
           </div>
         </article>
@@ -141,41 +188,69 @@ export const FarmersKhataPage: React.FC = () => {
         <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Farmers With Payable
+              Total Advances Issued
             </span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]">pending_actions</span>
+            <div className="w-8 h-8 rounded bg-primary-95 text-light-on-primary-container flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">inventory_2</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
             <span className="font-metric text-metric-lg text-light-on-surface tabular-nums">
-              {summary.dueCount}
+              {formatPKR(summary.totalAdvancedAllTime)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Pending settlement
-            </span>
-          </div>
-        </article>
-
-        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Settled Accounts
-            </span>
-            <div className="w-8 h-8 rounded bg-secondary-95 text-light-on-secondary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            </div>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-light-on-secondary-container tabular-nums">
-              {summary.settledCount}
-            </span>
-            <span className="font-body text-body-sm text-light-on-surface-variant">
-              Zero balance accounts
+              Cumulative cash + agri-input bags
             </span>
           </div>
         </article>
       </section>
+
+      {(summary.dueCount > 0 || summary.advanceCount > 0) && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-tertiary-95 border border-harvest-amber/50 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-[20px] text-tertiary-40">
+              notifications_active
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface">
+              <strong className="font-label text-label-lg text-tertiary-40">
+                Farmer Due Alerts:
+              </strong>{' '}
+              {summary.advanceCount} advance receivable ({formatPKR(summary.totalAdvanceReceivable)}) ·{' '}
+              {summary.dueCount} crop payout{summary.dueCount === 1 ? '' : 's'} due (
+              <strong className="tabular-nums">{formatPKR(summary.totalPayable)}</strong>).
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {summary.advanceCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBalanceFilter(balanceFilter === 'advance' ? 'all' : 'advance');
+                  setPage(1);
+                }}
+                className="px-3 py-1 rounded bg-light-surface border border-light-outline font-label text-label-md text-tertiary-40 cursor-pointer"
+              >
+                {balanceFilter === 'advance' ? 'Show All' : 'Advance Due'}
+              </button>
+            )}
+            {summary.dueCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBalanceFilter(balanceFilter === 'due' ? 'all' : 'due');
+                  setPage(1);
+                }}
+                className="px-3 py-1 rounded bg-light-surface border border-light-outline font-label text-label-md text-light-primary cursor-pointer"
+              >
+                {balanceFilter === 'due' ? 'Show All' : 'Payouts Due'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Search & Filters */}
       <section
@@ -207,14 +282,15 @@ export const FarmersKhataPage: React.FC = () => {
             aria-label="Filter by balance"
             value={balanceFilter}
             onChange={(e) => {
-              setBalanceFilter(e.target.value as 'all' | 'due' | 'zero');
+              setBalanceFilter(e.target.value as 'all' | 'advance' | 'due' | 'zero');
               setPage(1);
             }}
             className="px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
           >
             <option value="all">All Balances</option>
-            <option value="due">Payable Due (&gt; 0)</option>
-            <option value="zero">Zero / Settled</option>
+            <option value="advance">Advance Receivable (Farmer Owes)</option>
+            <option value="due">Payable Due (We Owe Farmer)</option>
+            <option value="zero">Settled (PKR 0)</option>
           </select>
 
           <select
@@ -233,7 +309,7 @@ export const FarmersKhataPage: React.FC = () => {
 
           <input
             type="date"
-            aria-label="Filter by last purchase date"
+            aria-label="Filter by last activity date"
             value={dateFilter}
             onChange={(e) => {
               setDateFilter(e.target.value);
@@ -274,13 +350,13 @@ export const FarmersKhataPage: React.FC = () => {
                   Phone &amp; Village
                 </th>
                 <th className="px-3 py-3.5 text-right font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-                  Opening Balance
+                  Cash + Items Taken
                 </th>
                 <th className="px-3 py-3.5 text-right font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-                  Current Payable
+                  Net Khata Standing
                 </th>
                 <th className="px-3 py-3.5 font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-                  Last Purchase
+                  Last Activity
                 </th>
                 <th className="px-3 py-3.5 font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
                   Status
@@ -301,132 +377,162 @@ export const FarmersKhataPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                paged.map((f) => (
-                  <tr
-                    key={f.code}
-                    onClick={() => navigate(`/aarat/farmers/${f.code}`)}
-                    className="hover:bg-light-surface-variant/60 transition-colors duration-state-change cursor-pointer"
-                  >
-                    <td className="pl-6 pr-3 py-4 whitespace-nowrap">
-                      <Link to={`/aarat/farmers/${f.code}`} className="flex items-center gap-3 group">
-                        <div className="w-9 h-9 rounded-full bg-primary-95 text-light-on-primary-container font-headline text-headline-sm flex items-center justify-center shrink-0">
-                          {f.initials}
-                        </div>
+                paged.map((f) => {
+                  const cashAdv = f.totalCashAdvanced ?? 0;
+                  const itemsAdv = f.totalItemsAdvanced ?? 0;
+                  const totalAdv = cashAdv + itemsAdv;
+                  return (
+                    <tr
+                      key={f.code}
+                      onClick={() => navigate(`/aarat/farmers/${f.code}`)}
+                      className="hover:bg-light-surface-variant/60 transition-colors duration-state-change cursor-pointer"
+                    >
+                      <td className="pl-6 pr-3 py-4 whitespace-nowrap">
+                        <Link
+                          to={`/aarat/farmers/${f.code}`}
+                          className="flex items-center gap-3 group"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-primary-95 text-light-on-primary-container font-headline text-headline-sm flex items-center justify-center shrink-0">
+                            {f.initials}
+                          </div>
+                          <div className="flex flex-col">
+                            <span className="font-label text-label-lg text-light-on-surface group-hover:text-light-primary">
+                              {f.name}
+                            </span>
+                            <span className="font-body text-body-sm text-light-on-surface-variant flex items-center gap-1">
+                              <span className="material-symbols-outlined text-[13px] shrink-0">
+                                location_on
+                              </span>
+                              <span>
+                                {[f.village, f.tehsil].filter(Boolean).join(', ') || 'No village'}
+                              </span>
+                              <span className="tabular-nums">· {f.code}</span>
+                            </span>
+                          </div>
+                        </Link>
+                      </td>
+                      <td className="px-3 py-4 whitespace-nowrap">
                         <div className="flex flex-col">
-                          <span className="font-label text-label-lg text-light-on-surface group-hover:text-light-primary">
-                            {f.name}
+                          <span className="font-body text-body-md text-light-on-surface tabular-nums">
+                            {f.phone}
+                          </span>
+                          <span className="font-body text-body-sm text-light-on-surface-variant">
+                            {f.village}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-4 text-right whitespace-nowrap">
+                        <div className="flex flex-col items-end">
+                          <span className="font-label text-label-lg text-light-on-surface tabular-nums">
+                            {formatPKR(totalAdv)}
                           </span>
                           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                            {f.code}
+                            Cash {formatPKR(cashAdv)} · Items {formatPKR(itemsAdv)}
                           </span>
                         </div>
-                      </Link>
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap">
-                      <div className="flex flex-col">
-                        <span className="font-body text-body-md text-light-on-surface tabular-nums">
-                          {f.phone}
-                        </span>
-                        <span className="font-body text-body-sm text-light-on-surface-variant">
-                          {f.village}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-4 text-right font-body text-body-md text-light-on-surface-variant tabular-nums whitespace-nowrap">
-                      {formatPKR(f.openingBalance)}
-                    </td>
-                    <td
-                      className={`px-3 py-4 text-right tabular-nums whitespace-nowrap ${
-                        f.currentPayable > 0
-                          ? 'text-tertiary-40 font-headline text-headline-sm'
-                          : 'text-light-on-secondary-container font-body text-body-md'
-                      }`}
-                    >
-                      {formatPKR(f.currentPayable)}
-                    </td>
-                    <td className="px-3 py-4 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">
-                      {f.lastPurchase}
-                    </td>
-                    <td className="px-3 py-4 whitespace-nowrap">
-                      {f.status === 'Active' ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-95 text-light-on-secondary-container font-label text-label-md">
-                          <span className="w-1.5 h-1.5 rounded-full bg-agriculture-green" />
-                          <span>Active</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-error-95 text-error-30 font-label text-label-md">
-                          <span className="w-1.5 h-1.5 rounded-full bg-error" />
-                          <span>Inactive</span>
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className="pl-3 pr-6 py-4 text-right whitespace-nowrap"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <RowContextMenu
-                        ariaLabel={`More actions for ${f.name}`}
-                        items={[
-                          {
-                            icon: 'menu_book',
-                            label: 'View Khata',
-                            onClick: () => navigate(`/aarat/farmers/${f.code}`),
-                          },
-                          {
-                            icon: 'edit',
-                            label: 'Edit Farmer',
-                            onClick: () => navigate(`/aarat/farmers/${f.code}/edit`),
-                          },
-                          ...(f.currentPayable > 0
-                            ? [
-                                {
-                                  icon: 'payments',
-                                  label: 'Make Payment',
-                                  onClick: () =>
-                                    navigate(`/aarat/farmers/${f.code}`, {
-                                      state: { openPay: true },
-                                    }),
-                                },
-                              ]
-                            : []),
-                          {
-                            icon: 'scale',
-                            label: 'View Aarat Purchases',
-                            onClick: () => navigate('/aarat/purchases'),
-                          },
-                          {
-                            icon: 'block',
-                            label:
-                              f.status === 'Active' ? 'Deactivate Farmer' : 'Activate Farmer',
-                            onClick: () =>
-                              showToast(
-                                f.status === 'Active'
-                                  ? `${f.name} deactivated`
-                                  : `${f.name} activated`,
-                                'info',
-                              ),
-                          },
-                          {
-                            icon: 'delete',
-                            label: 'Delete Farmer',
-                            danger: true,
-                            onClick: () => {
-                              setDeleteErr(null);
-                              setDeleteTarget(f);
+                      </td>
+                      <td className="px-3 py-4 text-right whitespace-nowrap">
+                        {f.currentPayable < 0 ? (
+                          <div className="flex flex-col items-end">
+                            <span className="font-headline text-headline-sm text-agriculture-green tabular-nums">
+                              {formatPKR(Math.abs(f.currentPayable))}
+                            </span>
+                            <span className="font-label text-[11px] text-agriculture-green">
+                              Advance Receivable (Farmer Owes)
+                            </span>
+                          </div>
+                        ) : f.currentPayable > 0 ? (
+                          <div className="flex flex-col items-end">
+                            <span className="font-headline text-headline-sm text-error-30 tabular-nums">
+                              {formatPKR(f.currentPayable)}
+                            </span>
+                            <span className="font-label text-[11px] text-error-30">
+                              Payable to Farmer
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-body text-body-md text-light-on-surface-variant tabular-nums">
+                            PKR 0 (Settled)
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-4 font-body text-body-md text-light-on-surface-variant whitespace-nowrap">
+                        {f.lastPurchase}
+                      </td>
+                      <td className="px-3 py-4 whitespace-nowrap">
+                        {f.status === 'Active' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-95 text-light-on-secondary-container font-label text-label-md">
+                            <span className="w-1.5 h-1.5 rounded-full bg-agriculture-green" />
+                            <span>Active</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-error-95 text-error-30 font-label text-label-md">
+                            <span className="w-1.5 h-1.5 rounded-full bg-error" />
+                            <span>Inactive</span>
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className="pl-3 pr-6 py-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <RowContextMenu
+                          ariaLabel={`More actions for ${f.name}`}
+                          items={[
+                            {
+                              icon: 'outbound',
+                              label: 'Give Cash / Input Advance',
+                              onClick: () => setAdvanceFarmer(f),
                             },
-                          },
-                        ]}
-                      />
-                    </td>
-                  </tr>
-                ))
+                            {
+                              icon: 'scale',
+                              label: 'Receive Crop Arrival',
+                              onClick: () => navigate(`/aarat/purchases/new?farmer=${f.code}`),
+                            },
+                            {
+                              icon: 'menu_book',
+                              label: 'Open Farmer Khata',
+                              onClick: () => navigate(`/aarat/farmers/${f.code}`),
+                            },
+                            {
+                              icon: 'edit',
+                              label: 'Edit Farmer Profile',
+                              onClick: () => navigate(`/aarat/farmers/${f.code}/edit`),
+                            },
+                            ...(f.currentPayable > 0
+                              ? [
+                                  {
+                                    icon: 'payments',
+                                    label: 'Make Payment',
+                                    onClick: () =>
+                                      navigate(`/aarat/farmers/${f.code}`, {
+                                        state: { openPay: true },
+                                      }),
+                                  },
+                                ]
+                              : []),
+                            {
+                              icon: 'delete',
+                              label: 'Delete Farmer',
+                              danger: true,
+                              onClick: () => {
+                                setDeleteErr(null);
+                                setDeleteTarget(f);
+                              },
+                            },
+                          ]}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalFarmersCount}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}
@@ -434,6 +540,12 @@ export const FarmersKhataPage: React.FC = () => {
           itemLabel="farmers"
         />
       </section>
+
+      <FarmerAdvanceModal
+        open={Boolean(advanceFarmer)}
+        onClose={() => setAdvanceFarmer(null)}
+        farmer={advanceFarmer}
+      />
 
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
@@ -449,8 +561,8 @@ export const FarmersKhataPage: React.FC = () => {
           deleteTarget ? (
             <>
               Permanently delete <strong>{deleteTarget.name}</strong> ({deleteTarget.code})? Farmers
-              with existing Aarat purchases or payment records cannot be deleted until those
-              transactions are removed.
+              with existing crop purchases, advances, or payment records cannot be deleted until
+              those transactions are removed.
             </>
           ) : null
         }

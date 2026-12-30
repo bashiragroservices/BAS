@@ -1,11 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatNumber, formatPKR } from '@/lib/formatters';
 import { stockAdjustmentSchema } from '@/lib/validators';
 import { useToast } from '@/contexts/ToastContext';
-import { Commodity } from '@/types/domain';
+import { Commodity, PageSizeOption } from '@/types/domain';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
@@ -46,12 +46,40 @@ export const CommodityStockPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, catFilter, statusFilter, sortBy]);
+
+  const { data: commodityPage } = useQuery({
+    queryKey: ['commodities', 'paginated', page, pageSize, search, catFilter, statusFilter, sortBy],
+    queryFn: () =>
+      aaratService.listCommoditiesPaginated({
+        page,
+        limit: pageSize,
+        search,
+        category: catFilter,
+        status: statusFilter,
+        sortBy,
+      }),
+    placeholderData: keepPreviousData,
+  });
 
   const { data: commodities = [] } = useQuery({
     queryKey: ['commodities'],
     queryFn: () => aaratService.listCommodities(),
+    enabled: adjOpen,
   });
+
+  const paged = commodityPage?.items ?? [];
+  const totalCommoditiesCount = commodityPage?.total ?? 0;
+  const summary = commodityPage?.summary ?? {
+    count: 0,
+    totalVal: 0,
+    totalMann: 0,
+    lowCount: 0,
+  };
 
   const getStatus = (c: Commodity) => {
     if (c.availMann <= 0) return 'Out of Stock';
@@ -59,42 +87,8 @@ export const CommodityStockPage: React.FC = () => {
     return 'In Stock';
   };
 
-  const summary = useMemo(() => {
-    const totalVal = commodities.reduce((s, c) => s + c.availMann * c.avgRatePerMann, 0);
-    const totalMann = commodities.reduce((s, c) => s + c.availMann, 0);
-    const lowCount = commodities.filter((c) => getStatus(c) !== 'In Stock').length;
-    return { count: commodities.length, totalVal, totalMann, lowCount };
-  }, [commodities]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = commodities.filter((c) => {
-      const okQ =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        c.variety.toLowerCase().includes(q);
-      const okCat = catFilter === 'all' || c.category === catFilter;
-      const okSt = statusFilter === 'all' || getStatus(c) === statusFilter;
-      return okQ && okCat && okSt;
-    });
-    if (sortBy === 'name-asc') return [...list].sort((a, b) => a.name.localeCompare(b.name));
-    if (sortBy === 'stock-asc') return [...list].sort((a, b) => a.availMann - b.availMann);
-    if (sortBy === 'value-desc') {
-      return [...list].sort(
-        (a, b) => b.availMann * b.avgRatePerMann - a.availMann * a.avgRatePerMann,
-      );
-    }
-    return list;
-  }, [commodities, search, catFilter, statusFilter, sortBy]);
-
-  const paged = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize],
-  );
-
   const openAdjustFor = (code?: string) => {
-    setAdjCode(code || commodities[0]?.code || 'CMD-101');
+    setAdjCode(code || paged[0]?.code || commodities[0]?.code || 'CMD-101');
     setAdjErr(null);
     setAdjOpen(true);
   };
@@ -517,7 +511,7 @@ export const CommodityStockPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalCommoditiesCount}
           currentPage={page}
           pageSize={pageSize}
           onPageChange={setPage}

@@ -1,11 +1,83 @@
 import { mockStore } from '@/data/mockStore';
-import { Customer, KhataLedgerEntry, PaymentMethod, Supplier } from '@/types/domain';
+import {
+  Customer,
+  KhataLedgerEntry,
+  PageSizeOption,
+  PaginatedResponse,
+  PaymentMethod,
+  Supplier,
+} from '@/types/domain';
 import { httpClient, USE_MOCK_ADAPTER } from './httpClient';
+
+export interface CustomerListSummary {
+  totalCustomers: number;
+  totalReceivables: number;
+  outstandingCount: number;
+  zeroCount: number;
+  totalAdvanceCredits: number;
+}
+
+export interface CustomerLedgerSummary {
+  sumDebit: number;
+  sumCredit: number;
+  totalDebits: number;
+  totalCredits: number;
+  closingBalance: number;
+}
+
+export interface SupplierListSummary {
+  total: number;
+  totalPayables: number;
+  totalAdvances: number;
+  withBalance: number;
+  settled: number;
+}
+
+export interface SupplierLedgerSummary {
+  totalPurchases: number;
+  totalPayments: number;
+  sumDebit: number;
+  sumCredit: number;
+  closingBalance: number;
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+}
 
 export const khataService = {
   async listCustomers(): Promise<Customer[]> {
     if (!USE_MOCK_ADAPTER) return httpClient.request<Customer[]>('/khata/customers');
     return mockStore.db.customers.map((c) => ({ ...c }));
+  },
+
+  async listCustomersPaginated(params: {
+    page: number;
+    limit: PageSizeOption;
+    search?: string;
+    division?: 'all' | 'store' | 'aarat';
+    balance?: 'all' | 'outstanding' | 'advance' | 'zero';
+    status?: 'all' | 'Active' | 'Inactive';
+    date?: string;
+  }): Promise<PaginatedResponse<Customer, CustomerListSummary>> {
+    if (!USE_MOCK_ADAPTER) {
+      return httpClient.request<PaginatedResponse<Customer, CustomerListSummary>>(
+        `/khata/customers${buildQuery({ paginated: 'true', ...params })}`,
+      );
+    }
+    const items = mockStore.db.customers.map((c) => ({ ...c }));
+    return {
+      items,
+      total: items.length,
+      page: 1,
+      limit: params.limit,
+      totalPages: 1,
+    };
   },
 
   async getCustomer(code: string): Promise<Customer | undefined> {
@@ -97,6 +169,29 @@ export const khataService = {
     return mockStore.db.suppliers.map((s) => ({ ...s }));
   },
 
+  async listSuppliersPaginated(params: {
+    page: number;
+    limit: PageSizeOption;
+    search?: string;
+    balance?: 'all' | 'outstanding' | 'advance' | 'zero';
+    status?: 'all' | 'Active' | 'Inactive';
+    date?: string;
+  }): Promise<PaginatedResponse<Supplier, SupplierListSummary>> {
+    if (!USE_MOCK_ADAPTER) {
+      return httpClient.request<PaginatedResponse<Supplier, SupplierListSummary>>(
+        `/khata/suppliers${buildQuery({ paginated: 'true', ...params })}`,
+      );
+    }
+    const items = mockStore.db.suppliers.map((s) => ({ ...s }));
+    return {
+      items,
+      total: items.length,
+      page: 1,
+      limit: params.limit,
+      totalPages: 1,
+    };
+  },
+
   async getSupplier(codeOrName: string): Promise<Supplier | undefined> {
     if (!USE_MOCK_ADAPTER) return httpClient.request<Supplier>(`/khata/suppliers/${codeOrName}`);
     return mockStore.db.suppliers.find(
@@ -184,6 +279,39 @@ export const khataService = {
     }
     return mockStore.db.khataEntries.filter(
       (e) => e.partyType === partyType && e.partyCode === partyCode,
+    );
+  },
+
+  async listCustomerLedgerPaginated(
+    customerCode: string,
+    params: {
+      page: number;
+      limit: PageSizeOption;
+      division?: 'all' | 'store' | 'aarat';
+      from?: string;
+      to?: string;
+      type?: string;
+      search?: string;
+    },
+  ): Promise<PaginatedResponse<KhataLedgerEntry, CustomerLedgerSummary>> {
+    return httpClient.request<PaginatedResponse<KhataLedgerEntry, CustomerLedgerSummary>>(
+      `/khata/customers/${customerCode}/ledger${buildQuery({ paginated: 'true', ...params })}`,
+    );
+  },
+
+  async listSupplierLedgerPaginated(
+    supplierCode: string,
+    params: {
+      page: number;
+      limit: PageSizeOption;
+      from?: string;
+      to?: string;
+      type?: string;
+      search?: string;
+    },
+  ): Promise<PaginatedResponse<KhataLedgerEntry, SupplierLedgerSummary>> {
+    return httpClient.request<PaginatedResponse<KhataLedgerEntry, SupplierLedgerSummary>>(
+      `/khata/suppliers/${supplierCode}/ledger${buildQuery({ paginated: 'true', ...params })}`,
     );
   },
 

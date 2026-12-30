@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { supplierPartySchema } from '@/lib/validators';
-import { PaymentMethod, Supplier } from '@/types/domain';
+import { PageSizeOption, PaymentMethod, Supplier } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
@@ -23,7 +23,7 @@ export const SuppliersKhataPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive'>('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
   const [addOpen, setAddOpen] = useState(false);
 
   const [newName, setNewName] = useState('');
@@ -57,41 +57,42 @@ export const SuppliersKhataPage: React.FC = () => {
     }
   };
 
-  const { data: suppliers = [] } = useQuery({
-    queryKey: ['suppliers'],
-    queryFn: () => khataService.listSuppliers(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, balanceFilter, statusFilter, dateFilter]);
+
+  const { data: supplierPage } = useQuery({
+    queryKey: [
+      'suppliers',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      balanceFilter,
+      statusFilter,
+      dateFilter,
+    ],
+    queryFn: () =>
+      khataService.listSuppliersPaginated({
+        page,
+        limit: pageSize,
+        search,
+        balance: balanceFilter,
+        status: statusFilter,
+        date: dateFilter,
+      }),
+    placeholderData: keepPreviousData,
   });
 
-  const summary = useMemo(() => {
-    const totalPayables = suppliers.reduce((s, sup) => s + Math.max(0, sup.currentBalance), 0);
-    const totalAdvances = suppliers.reduce((s, sup) => s + Math.max(0, -sup.currentBalance), 0);
-    const withBalance = suppliers.filter((s) => s.currentBalance > 0).length;
-    const settled = suppliers.filter((s) => s.currentBalance === 0).length;
-    return { total: suppliers.length, totalPayables, totalAdvances, withBalance, settled };
-  }, [suppliers]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return suppliers.filter((s) => {
-      const okQ =
-        !q ||
-        s.name.toLowerCase().includes(q) ||
-        s.phone.includes(q) ||
-        s.code.toLowerCase().includes(q);
-      const okBal =
-        balanceFilter === 'all' ||
-        (balanceFilter === 'outstanding'
-          ? s.currentBalance > 0
-          : balanceFilter === 'advance'
-            ? s.currentBalance < 0
-            : s.currentBalance === 0);
-      const okSt = statusFilter === 'all' || s.status === statusFilter;
-      const okDt = !dateFilter || s.isoDate === dateFilter;
-      return okQ && okBal && okSt && okDt;
-    });
-  }, [suppliers, search, balanceFilter, statusFilter, dateFilter]);
-
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const paged = supplierPage?.items ?? [];
+  const totalSuppliersCount = supplierPage?.total ?? 0;
+  const summary = supplierPage?.summary ?? {
+    total: 0,
+    totalPayables: 0,
+    totalAdvances: 0,
+    withBalance: 0,
+    settled: 0,
+  };
 
   const handleAddSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,17 +196,25 @@ export const SuppliersKhataPage: React.FC = () => {
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/50 rounded-md p-4 flex flex-col justify-between gap-2">
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex flex-col justify-between gap-2 ${
+            summary.totalPayables > 0 ? 'border-error/50' : 'border-light-outline'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
               Total Payable
             </span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded bg-error-95 text-error-30 flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
+            <span
+              className={`font-metric text-metric-lg tabular-nums ${
+                summary.totalPayables > 0 ? 'text-error-30' : 'text-light-on-surface'
+              }`}
+            >
               {formatPKR(summary.totalPayables)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
@@ -254,6 +263,36 @@ export const SuppliersKhataPage: React.FC = () => {
           </div>
         </article>
       </section>
+
+      {summary.withBalance > 0 && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-tertiary-95 border border-harvest-amber/50 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-[20px] text-tertiary-40">
+              notifications_active
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface">
+              <strong className="font-label text-label-lg text-tertiary-40">
+                Supplier Due Payment Alert:
+              </strong>{' '}
+              {summary.withBalance} supplier{summary.withBalance === 1 ? ' has' : 's have'} pending
+              payables totaling <strong className="tabular-nums">{formatPKR(summary.totalPayables)}</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setBalanceFilter(balanceFilter === 'outstanding' ? 'all' : 'outstanding');
+              setPage(1);
+            }}
+            className="px-3 py-1 rounded bg-light-surface border border-light-outline font-label text-label-md text-light-primary hover:bg-primary-99 cursor-pointer"
+          >
+            {balanceFilter === 'outstanding' ? 'Show All Suppliers' : 'View Due Only'}
+          </button>
+        </div>
+      )}
 
       {/* Search and Filters */}
       <section
@@ -394,8 +433,12 @@ export const SuppliersKhataPage: React.FC = () => {
                           <span className="font-label text-label-lg text-light-on-surface group-hover:text-light-primary">
                             {s.name}
                           </span>
-                          <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                            {s.code}
+                          <span className="font-body text-body-sm text-light-on-surface-variant flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[13px] shrink-0">
+                              location_on
+                            </span>
+                            <span>{s.address || 'No location'}</span>
+                            <span className="tabular-nums">· {s.code}</span>
                           </span>
                         </div>
                       </Link>
@@ -409,7 +452,7 @@ export const SuppliersKhataPage: React.FC = () => {
                     <td
                       className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
                         s.currentBalance > 0
-                          ? 'text-tertiary-40'
+                          ? 'text-error-30'
                           : s.currentBalance < 0
                             ? 'text-agriculture-green'
                             : 'text-light-on-surface-variant'
@@ -483,7 +526,7 @@ export const SuppliersKhataPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalSuppliersCount}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}

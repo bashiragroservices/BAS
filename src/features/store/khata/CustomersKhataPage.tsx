@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { customerPartySchema } from '@/lib/validators';
-import { Customer, PaymentMethod } from '@/types/domain';
+import { Customer, PageSizeOption, PaymentMethod } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
@@ -24,7 +24,7 @@ export const CustomersKhataPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive'>('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
 
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -58,68 +58,44 @@ export const CustomersKhataPage: React.FC = () => {
     }
   };
 
-  const { data: customers = [] } = useQuery({
-    queryKey: ['customers'],
-    queryFn: () => khataService.listCustomers(),
+  useEffect(() => {
+    setPage(1);
+  }, [division, search, balanceFilter, statusFilter, dateFilter]);
+
+  const { data: customerPage } = useQuery({
+    queryKey: [
+      'customers',
+      'paginated',
+      page,
+      pageSize,
+      division,
+      search,
+      balanceFilter,
+      statusFilter,
+      dateFilter,
+    ],
+    queryFn: () =>
+      khataService.listCustomersPaginated({
+        page,
+        limit: pageSize,
+        division,
+        search,
+        balance: balanceFilter,
+        status: statusFilter,
+        date: dateFilter,
+      }),
+    placeholderData: keepPreviousData,
   });
 
-  const kpis = useMemo(() => {
-    const relevant = customers.filter((c) => {
-      if (division === 'store') return c.storeBalance > 0 || c.aaratBalance === 0;
-      if (division === 'aarat') return c.aaratBalance > 0;
-      return true;
-    });
-    const getBal = (c: (typeof customers)[number]) =>
-      division === 'store'
-        ? c.storeBalance
-        : division === 'aarat'
-          ? c.aaratBalance
-          : c.storeBalance + c.aaratBalance;
-
-    const totalReceivables = relevant.reduce((s, c) => s + Math.max(0, getBal(c)), 0);
-    const outstandingCount = relevant.filter((c) => getBal(c) > 0).length;
-    const zeroCount = relevant.filter((c) => getBal(c) === 0).length;
-    const totalAdvanceCredits = relevant.reduce((s, c) => s + Math.max(0, -getBal(c)), 0);
-    return {
-      totalCustomers: relevant.length,
-      totalReceivables,
-      outstandingCount,
-      zeroCount,
-      totalAdvanceCredits,
-    };
-  }, [customers, division]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return customers.filter((c) => {
-      const divBal =
-        division === 'store'
-          ? c.storeBalance
-          : division === 'aarat'
-            ? c.aaratBalance
-            : c.storeBalance + c.aaratBalance;
-      const matchesDiv =
-        division === 'all' ||
-        (division === 'store' ? c.storeBalance > 0 || c.aaratBalance === 0 : c.aaratBalance > 0);
-      const matchesQ =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.phone.includes(q) ||
-        c.code.toLowerCase().includes(q);
-      const matchesBal =
-        balanceFilter === 'all' ||
-        (balanceFilter === 'outstanding'
-          ? divBal > 0
-          : balanceFilter === 'advance'
-            ? divBal < 0
-            : divBal === 0);
-      const matchesSt = statusFilter === 'all' || c.status === statusFilter;
-      const matchesDt = !dateFilter || c.isoDate === dateFilter;
-      return matchesDiv && matchesQ && matchesBal && matchesSt && matchesDt;
-    });
-  }, [customers, division, search, balanceFilter, statusFilter, dateFilter]);
-
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const paged = customerPage?.items ?? [];
+  const totalCustomersCount = customerPage?.total ?? 0;
+  const kpis = customerPage?.summary ?? {
+    totalCustomers: 0,
+    totalReceivables: 0,
+    outstandingCount: 0,
+    zeroCount: 0,
+    totalAdvanceCredits: 0,
+  };
 
   const handleAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,17 +206,17 @@ export const CustomersKhataPage: React.FC = () => {
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex flex-col justify-between gap-2">
+        <article className="h-full bg-light-surface border border-agriculture-green/50 rounded-md p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface whitespace-nowrap">
               Total Receivables
             </span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded bg-secondary-95 text-agriculture-green flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
+            <span className="font-metric text-metric-lg text-agriculture-green tabular-nums">
               {formatPKR(kpis.totalReceivables)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
@@ -291,6 +267,36 @@ export const CustomersKhataPage: React.FC = () => {
           </div>
         </article>
       </section>
+
+      {kpis.outstandingCount > 0 && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-md bg-tertiary-95 border border-harvest-amber/50 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-[20px] text-tertiary-40">
+              notifications_active
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface">
+              <strong className="font-label text-label-lg text-tertiary-40">
+                Due Payment Alert:
+              </strong>{' '}
+              {kpis.outstandingCount} customer{kpis.outstandingCount === 1 ? ' has' : 's have'} overdue
+              receivables totaling <strong className="tabular-nums">{formatPKR(kpis.totalReceivables)}</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setBalanceFilter(balanceFilter === 'outstanding' ? 'all' : 'outstanding');
+              setPage(1);
+            }}
+            className="px-3 py-1 rounded bg-light-surface border border-light-outline font-label text-label-md text-light-primary hover:bg-primary-99 cursor-pointer"
+          >
+            {balanceFilter === 'outstanding' ? 'Show All Customers' : 'View Due Only'}
+          </button>
+        </div>
+      )}
 
       {/* Division Filter & Search */}
       <section
@@ -481,8 +487,12 @@ export const CustomersKhataPage: React.FC = () => {
                             <span className="font-label text-label-lg text-light-on-surface group-hover:text-light-primary">
                               {c.name}
                             </span>
-                            <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                              {c.code}
+                            <span className="font-body text-body-sm text-light-on-surface-variant flex items-center gap-1">
+                              <span className="material-symbols-outlined text-[13px] shrink-0">
+                                location_on
+                              </span>
+                              <span>{c.address || 'No location'}</span>
+                              <span className="tabular-nums">· {c.code}</span>
                             </span>
                           </div>
                         </Link>
@@ -493,9 +503,9 @@ export const CustomersKhataPage: React.FC = () => {
                       <td
                         className={`px-2 py-3.5 text-right font-body text-body-md tabular-nums whitespace-nowrap ${
                           c.storeBalance > 0
-                            ? 'text-light-on-secondary-container font-medium'
+                            ? 'text-agriculture-green font-medium'
                             : c.storeBalance < 0
-                              ? 'text-agriculture-green font-medium'
+                              ? 'text-error-30 font-medium'
                               : 'text-light-on-surface-variant'
                         }`}
                       >
@@ -506,9 +516,9 @@ export const CustomersKhataPage: React.FC = () => {
                       <td
                         className={`px-2 py-3.5 text-right font-body text-body-md tabular-nums whitespace-nowrap ${
                           c.aaratBalance > 0
-                            ? 'text-tertiary-40 font-medium'
+                            ? 'text-agriculture-green font-medium'
                             : c.aaratBalance < 0
-                              ? 'text-agriculture-green font-medium'
+                              ? 'text-error-30 font-medium'
                               : 'text-light-on-surface-variant'
                         }`}
                       >
@@ -519,9 +529,9 @@ export const CustomersKhataPage: React.FC = () => {
                       <td
                         className={`px-2 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
                           total > 0
-                            ? 'text-light-on-surface font-bold'
+                            ? 'text-agriculture-green font-bold'
                             : total < 0
-                              ? 'text-agriculture-green font-bold'
+                              ? 'text-error-30 font-bold'
                               : 'text-light-on-surface-variant'
                         }`}
                       >
@@ -592,7 +602,7 @@ export const CustomersKhataPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalCustomersCount}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}

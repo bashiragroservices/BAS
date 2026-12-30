@@ -16,13 +16,14 @@ export const ThermalAaratPurchaseReceipt: React.FC<ThermalAaratPurchaseReceiptPr
 }) => {
   const totalDeductions = purchase.deductions.reduce((sum, d) => sum + d.amount, 0);
   const netPayable = Math.max(0, purchase.grossAmount - totalDeductions);
-  const remaining = Math.max(0, netPayable - purchase.paidAmount);
+  const advanceAdjusted = purchase.advanceAdjusted ?? 0;
+  const remaining = Math.max(0, netPayable - advanceAdjusted - purchase.paidAmount);
   const netMann = Math.round((purchase.netWeightKg / 40) * 100) / 100;
 
   const payBadge =
     purchase.status === 'Reversed'
       ? 'Reversed'
-      : purchase.paidAmount <= 0
+      : advanceAdjusted + purchase.paidAmount <= 0
         ? `${purchase.status} · Unpaid`
         : remaining <= 0
           ? `${purchase.status} · Paid`
@@ -30,7 +31,11 @@ export const ThermalAaratPurchaseReceipt: React.FC<ThermalAaratPurchaseReceiptPr
 
   const closingKhata = farmer?.currentPayable ?? remaining;
   const previousKhata =
-    purchase.status === 'Posted' ? Math.max(0, closingKhata - remaining) : closingKhata;
+    purchase.status === 'Posted'
+      ? closingKhata - netPayable + purchase.paidAmount
+      : closingKhata;
+  const fmtKhata = (v: number) =>
+    v < 0 ? `PKR ${formatNumber(Math.abs(v))} Adv.` : `PKR ${formatNumber(v)}`;
 
   return (
     <article
@@ -197,23 +202,31 @@ export const ThermalAaratPurchaseReceipt: React.FC<ThermalAaratPurchaseReceiptPr
             </span>
           </div>
         ))}
+        {advanceAdjusted > 0 && (
+          <div className="flex items-center justify-between text-tertiary-40 font-medium">
+            <span>Prior Advances Adjusted (−)</span>
+            <span className="tabular-nums">- PKR {formatNumber(advanceAdjusted)}</span>
+          </div>
+        )}
         <div className="flex items-center justify-between font-label text-label-lg text-light-on-surface pt-0.5">
-          <span>Total Paid</span>
+          <span>Cash Paid Now</span>
           <span className="tabular-nums">PKR {formatNumber(purchase.paidAmount)}</span>
         </div>
         <div className="flex items-center justify-between font-headline text-headline-sm text-light-on-surface pt-0.5">
-          <span>Remaining Payable</span>
+          <span>Remaining Crop Payable</span>
           <span className="tabular-nums">PKR {formatNumber(remaining)}</span>
         </div>
 
         <div className="mt-2 pt-2 border-t border-dashed border-light-outline-strong flex flex-col gap-0.5 bg-light-surface-variant p-2.5 rounded-sm">
           <div className="flex items-center justify-between text-label-md text-light-on-surface-variant">
-            <span>Previous Farmer Khata</span>
-            <span className="tabular-nums">PKR {formatNumber(previousKhata)}</span>
+            <span>Previous Farmer Standing</span>
+            <span className="tabular-nums">{fmtKhata(previousKhata)}</span>
           </div>
           <div className="flex items-center justify-between font-headline text-label-lg text-light-on-surface">
-            <span>Closing Farmer Payable</span>
-            <span className="tabular-nums">PKR {formatNumber(closingKhata)}</span>
+            <span>
+              {closingKhata < 0 ? 'Advance Receivable' : 'Closing Farmer Payable'}
+            </span>
+            <span className="tabular-nums">{fmtKhata(closingKhata)}</span>
           </div>
         </div>
       </section>

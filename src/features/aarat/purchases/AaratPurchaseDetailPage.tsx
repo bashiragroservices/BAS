@@ -101,11 +101,13 @@ export const AaratPurchaseDetailPage: React.FC = () => {
 
   const dedTotal = purchase.deductions.reduce((s, d) => s + d.amount, 0);
   const netPayable = Math.max(0, purchase.grossAmount - dedTotal);
-  const remaining = Math.max(0, netPayable - purchase.paidAmount);
+  const advanceAdjusted = purchase.advanceAdjusted ?? 0;
+  const settledTotal = advanceAdjusted + purchase.paidAmount;
+  const remaining = Math.max(0, netPayable - settledTotal);
   const pct =
-    netPayable > 0 ? Math.min(100, Math.round((purchase.paidAmount / netPayable) * 100)) : 0;
+    netPayable > 0 ? Math.min(100, Math.round((settledTotal / netPayable) * 100)) : 0;
   const payStatus =
-    purchase.paidAmount === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
+    settledTotal === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
 
   const grossMann = purchase.grossWeightKg / 40;
   const tareMann = purchase.bardanaKg / 40;
@@ -383,14 +385,14 @@ export const AaratPurchaseDetailPage: React.FC = () => {
         <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex items-center justify-between gap-3">
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Paid to Farmer
+              Advance Settled &amp; Paid
             </span>
             <span className="font-metric text-metric-lg text-light-on-secondary-container tabular-nums">
-              {formatPKR(purchase.paidAmount)}
+              {formatPKR(settledTotal)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              {purchase.payments.length}{' '}
-              {purchase.payments.length === 1 ? 'settlement recorded' : 'settlements recorded'}
+              {advanceAdjusted > 0 ? `Adv ${formatPKR(advanceAdjusted)} · ` : ''}Cash{' '}
+              {formatPKR(purchase.paidAmount)} ({purchase.payments.length} pymts)
             </span>
           </div>
           <div className="w-10 h-10 rounded bg-secondary-95 text-light-on-secondary-container flex items-center justify-center shrink-0">
@@ -398,19 +400,33 @@ export const AaratPurchaseDetailPage: React.FC = () => {
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex items-center justify-between gap-3">
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex items-center justify-between gap-3 ${
+            remaining > 0 ? 'border-error/50' : 'border-light-outline'
+          }`}
+        >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               Remaining Payable
             </span>
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
+            <span
+              className={`font-metric text-metric-lg tabular-nums ${
+                remaining > 0 ? 'text-error-30' : 'text-agriculture-green'
+              }`}
+            >
               {formatPKR(remaining)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
               Farmer Khata balance due
             </span>
           </div>
-          <div className="w-10 h-10 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+          <div
+            className={`w-10 h-10 rounded flex items-center justify-center shrink-0 ${
+              remaining > 0
+                ? 'bg-error-95 text-error-30'
+                : 'bg-secondary-95 text-agriculture-green'
+            }`}
+          >
             <span className="material-symbols-outlined text-[20px]">account_balance_wallet</span>
           </div>
         </article>

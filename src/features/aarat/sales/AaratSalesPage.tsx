@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { formatNumber, formatPKR } from '@/lib/formatters';
-import { AaratSale } from '@/types/domain';
+import { AaratSale, PageSizeOption } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
@@ -26,7 +26,7 @@ export const AaratSalesPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
   const [deleteTarget, setDeleteTarget] = useState<AaratSale | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
@@ -47,10 +47,50 @@ export const AaratSalesPage: React.FC = () => {
     }
   };
 
-  const { data: sales = [] } = useQuery({
-    queryKey: ['aarat-sales'],
-    queryFn: () => aaratService.listSales(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, cmdFilter, custFilter, payFilter, statusFilter, sortBy]);
+
+  const { data: salePage } = useQuery({
+    queryKey: [
+      'aarat-sales',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      cmdFilter,
+      custFilter,
+      payFilter,
+      statusFilter,
+      sortBy,
+    ],
+    queryFn: () =>
+      aaratService.listSalesPaginated({
+        page,
+        limit: pageSize,
+        search,
+        commodity: cmdFilter,
+        customer: custFilter,
+        paymentStatus: payFilter,
+        status: statusFilter,
+        sortBy,
+      }),
+    placeholderData: keepPreviousData,
   });
+
+  const paged = salePage?.items ?? [];
+  const totalCount = salePage?.total ?? 0;
+  const summary = salePage?.summary ?? {
+    total: 0,
+    received: 0,
+    remaining: 0,
+    totalMann: 0,
+    totalKg: 0,
+    commodities: [] as string[],
+    customers: [] as string[],
+  };
+  const commodities = summary.commodities;
+  const customers = summary.customers;
 
   const getPayStatus = (s: AaratSale) => {
     const rem = Math.max(0, s.totalAmount - s.receivedAmount);
@@ -58,58 +98,6 @@ export const AaratSalesPage: React.FC = () => {
     if (rem === 0) return 'Paid';
     return 'Partially Paid';
   };
-
-  const summary = useMemo(() => {
-    const active = sales.filter((s) => s.status !== 'Reversed');
-    const total = active.reduce((acc, s) => acc + s.totalAmount, 0);
-    const received = active.reduce((acc, s) => acc + s.receivedAmount, 0);
-    const totalMann = active.reduce((acc, s) => acc + s.qtyInMann, 0);
-    return {
-      total,
-      received,
-      remaining: Math.max(0, total - received),
-      totalMann,
-      totalKg: Math.round(totalMann * 40),
-    };
-  }, [sales]);
-
-  const commodities = useMemo(
-    () => Array.from(new Set(sales.map((s) => s.commodityName))),
-    [sales],
-  );
-  const customers = useMemo(
-    () => Array.from(new Set(sales.map((s) => s.customerName))),
-    [sales],
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = sales.filter((s) => {
-      const ps = getPayStatus(s);
-      const okQ =
-        !q ||
-        s.id.toLowerCase().includes(q) ||
-        s.customerName.toLowerCase().includes(q) ||
-        s.commodityName.toLowerCase().includes(q);
-      const okC = cmdFilter === 'all' || s.commodityName === cmdFilter;
-      const okCu = custFilter === 'all' || s.customerName === custFilter;
-      const okP = payFilter === 'all' || ps === payFilter;
-      const okS = statusFilter === 'all' || s.status === statusFilter;
-      return okQ && okC && okCu && okP && okS;
-    });
-    if (sortBy === 'highest') return [...list].sort((a, b) => b.totalAmount - a.totalAmount);
-    if (sortBy === 'remaining') {
-      return [...list].sort(
-        (a, b) => b.totalAmount - b.receivedAmount - (a.totalAmount - a.receivedAmount),
-      );
-    }
-    return list;
-  }, [sales, search, cmdFilter, custFilter, payFilter, statusFilter, sortBy]);
-
-  const paged = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize],
-  );
 
   const clearFilters = () => {
     setSearch('');
@@ -365,8 +353,12 @@ export const AaratSalesPage: React.FC = () => {
             </p>
           </div>
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Showing {paged.length ? (page - 1) * pageSize + 1 : 0}–
-            {Math.min(page * pageSize, filtered.length)} of {filtered.length} Aarat sales
+            {pageSize === 'all'
+              ? `Showing ${totalCount === 0 ? 0 : 1}–${totalCount} of ${totalCount} Aarat sales`
+              : `Showing ${paged.length ? (page - 1) * pageSize + 1 : 0}–${Math.min(
+                  page * pageSize,
+                  totalCount,
+                )} of ${totalCount} Aarat sales`}
           </span>
         </header>
 
@@ -592,7 +584,7 @@ export const AaratSalesPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalCount}
           currentPage={page}
           pageSize={pageSize}
           onPageChange={setPage}

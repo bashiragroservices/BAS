@@ -10,6 +10,8 @@ import {
 import { stockService } from '@/services/stockService';
 import { khataService } from '@/services/khataService';
 import { aaratService } from '@/services/aaratService';
+import { payrollService } from '@/services/payrollService';
+import { branchService } from '@/services/branchService';
 import { formatNumber, formatPKR } from '@/lib/formatters';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -47,6 +49,9 @@ export const DashboardPage: React.FC = () => {
   const [dateRange, setDateRange] = useState<DateRangePreset>('today');
   const [chartPeriod, setChartPeriod] = useState<ChartPeriod>('daily');
   const [txFilter, setTxFilter] = useState<'all' | 'store' | 'aarat'>('all');
+  const [dueTab, setDueTab] = useState<
+    'all' | 'Customer' | 'Farmer' | 'Supplier' | 'Employee' | 'Branch'
+  >('all');
   const [newTxOpen, setNewTxOpen] = useState(false);
   const [hoveredBar, setHoveredBar] = useState<{
     point: ChartDataPoint;
@@ -90,6 +95,16 @@ export const DashboardPage: React.FC = () => {
     queryFn: () => aaratService.listFarmers(),
   });
 
+  const { data: employees = [] } = useQuery({
+    queryKey: ['payroll-employees'],
+    queryFn: () => payrollService.listEmployees(),
+  });
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => branchService.list(),
+  });
+
   const kpis = snapshot?.kpis ?? {
     todaySales: 0,
     todayPurchases: 0,
@@ -111,6 +126,7 @@ export const DashboardPage: React.FC = () => {
     todayFarmerPurchases: 0,
     totalCommodityKg: 0,
     farmerOutstanding: 0,
+    farmerAdvancesReceivable: 0,
   };
 
   const chartData = snapshot?.chartSeries[chartPeriod] ?? [];
@@ -128,6 +144,7 @@ export const DashboardPage: React.FC = () => {
       .slice(0, 2)
       .map((s) => ({
         name: s.name,
+        location: s.address,
         balance: s.currentBalance,
         type: 'Supplier' as const,
         to: `/suppliers-khata/${s.code}`,
@@ -137,11 +154,84 @@ export const DashboardPage: React.FC = () => {
       .slice(0, 2)
       .map((f) => ({
         name: f.name,
+        location: f.village,
         balance: f.currentPayable,
         type: 'Farmer' as const,
         to: `/aarat/farmers/${f.code}`,
       })),
   ];
+
+  const allDueAlerts = [
+    ...customers
+      .filter((c) => c.status === 'Active' && c.storeBalance + c.aaratBalance > 0)
+      .map((c) => ({
+        key: `Customer-${c.code}`,
+        category: 'Customer' as const,
+        code: c.code,
+        name: c.name,
+        location: c.address || 'No location',
+        amount: c.storeBalance + c.aaratBalance,
+        dueLabel: 'Customer Receivable',
+        tone: 'secondary' as const,
+        to: `/customers-khata/${c.code}`,
+      })),
+    ...farmers
+      .filter((f) => f.status === 'Active' && f.currentPayable !== 0)
+      .map((f) => ({
+        key: `Farmer-${f.code}`,
+        category: 'Farmer' as const,
+        code: f.code,
+        name: f.name,
+        location: [f.village, f.tehsil].filter(Boolean).join(', ') || 'No location',
+        amount: Math.abs(f.currentPayable),
+        dueLabel: f.currentPayable > 0 ? 'Farmer Crop Payout Due' : 'Farmer Advance Recoverable',
+        tone: f.currentPayable > 0 ? ('error' as const) : ('secondary' as const),
+        to: `/aarat/farmers/${f.code}`,
+      })),
+    ...suppliers
+      .filter((s) => s.status === 'Active' && s.currentBalance > 0)
+      .map((s) => ({
+        key: `Supplier-${s.code}`,
+        category: 'Supplier' as const,
+        code: s.code,
+        name: s.name,
+        location: s.address || 'No location',
+        amount: s.currentBalance,
+        dueLabel: 'Supplier Payable Due',
+        tone: 'error' as const,
+        to: `/suppliers-khata/${s.code}`,
+      })),
+    ...employees
+      .filter((e) => e.status === 'Active' && e.currentBalance !== 0)
+      .map((e) => ({
+        key: `Employee-${e.code}`,
+        category: 'Employee' as const,
+        code: e.code,
+        name: e.name,
+        location: e.address || e.branchName || 'No location',
+        amount: Math.abs(e.currentBalance),
+        dueLabel: e.currentBalance > 0 ? 'Salary Payable Due' : 'Overdrawn Advance',
+        tone: e.currentBalance > 0 ? ('error' as const) : ('secondary' as const),
+        to: `/payroll/${e.code}`,
+      })),
+    ...branches
+      .filter((b) => b.status === 'Active' && b.currentBalance > 0)
+      .map((b) => ({
+        key: `Branch-${b.code}`,
+        category: 'Branch' as const,
+        code: b.code,
+        name: b.name,
+        location: b.address || 'No location',
+        amount: b.currentBalance,
+        dueLabel: 'Branch Remittance Due',
+        tone: 'secondary' as const,
+        to: `/branches/${b.code}`,
+      })),
+  ].sort((a, b) => b.amount - a.amount);
+
+  const visibleDueAlerts = allDueAlerts
+    .filter((a) => dueTab === 'all' || a.category === dueTab)
+    .slice(0, 10);
 
   // Dynamic SVG chart geometry scaling to highest sales or purchases value
   const startX = 94;
@@ -258,7 +348,7 @@ export const DashboardPage: React.FC = () => {
                   <span className="material-symbols-outlined text-[18px] text-light-secondary">
                     point_of_sale
                   </span>
-                  <span className="font-body text-body-md">New Sale</span>
+                  <span className="font-body text-body-md">New Sale (Store / Aarat)</span>
                 </li>
                 <li
                   role="menuitem"
@@ -271,9 +361,22 @@ export const DashboardPage: React.FC = () => {
                   <span className="material-symbols-outlined text-[18px] text-light-primary">
                     shopping_cart
                   </span>
-                  <span className="font-body text-body-md">New Purchase</span>
+                  <span className="font-body text-body-md">New Store Purchase</span>
                 </li>
                 <li role="separator" className="my-1 border-t border-light-outline" />
+                <li
+                  role="menuitem"
+                  onClick={() => {
+                    setNewTxOpen(false);
+                    navigate('/aarat/farmers');
+                  }}
+                  className="flex items-center gap-3 px-3.5 py-2 hover:bg-light-surface-variant cursor-pointer text-light-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[18px] text-harvest-amber">
+                    outbound
+                  </span>
+                  <span className="font-body text-body-md">Give Farmer Advance</span>
+                </li>
                 <li
                   role="menuitem"
                   onClick={() => {
@@ -283,22 +386,9 @@ export const DashboardPage: React.FC = () => {
                   className="flex items-center gap-3 px-3.5 py-2 hover:bg-light-surface-variant cursor-pointer text-light-on-surface"
                 >
                   <span className="material-symbols-outlined text-[18px] text-harvest-amber">
-                    agriculture
+                    scale
                   </span>
-                  <span className="font-body text-body-md">Farmer Purchase</span>
-                </li>
-                <li
-                  role="menuitem"
-                  onClick={() => {
-                    setNewTxOpen(false);
-                    navigate('/aarat/sales/new');
-                  }}
-                  className="flex items-center gap-3 px-3.5 py-2 hover:bg-light-surface-variant cursor-pointer text-light-on-surface"
-                >
-                  <span className="material-symbols-outlined text-[18px] text-harvest-amber">
-                    local_shipping
-                  </span>
-                  <span className="font-body text-body-md">Aarat Sale</span>
+                  <span className="font-body text-body-md">Record Crop Arrival</span>
                 </li>
                 <li role="separator" className="my-1 border-t border-light-outline" />
                 <li
@@ -406,12 +496,12 @@ export const DashboardPage: React.FC = () => {
             <h3 className="font-label text-label-lg text-light-on-surface-variant">
               Customer Receivables
             </h3>
-            <div className="w-9 h-9 rounded bg-primary-99 text-light-primary border border-light-outline flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded bg-secondary-95 text-agriculture-green flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[20px]">south_west</span>
             </div>
           </header>
           <div className="flex flex-col gap-1">
-            <p className="font-metric text-metric-lg text-light-primary tabular-nums">
+            <p className="font-metric text-metric-lg text-agriculture-green tabular-nums">
               {formatPKR(kpis.customerReceivables)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant">
@@ -426,12 +516,12 @@ export const DashboardPage: React.FC = () => {
             <h3 className="font-label text-label-lg text-light-on-surface-variant">
               Supplier Payables
             </h3>
-            <div className="w-9 h-9 rounded bg-tertiary-95 text-tertiary-40 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded bg-error-95 text-error-30 flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[20px]">north_east</span>
             </div>
           </header>
           <div className="flex flex-col gap-1">
-            <p className="font-metric text-metric-lg text-light-on-surface tabular-nums">
+            <p className="font-metric text-metric-lg text-error-30 tabular-nums">
               {formatPKR(kpis.supplierPayables)}
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant">
@@ -693,7 +783,7 @@ export const DashboardPage: React.FC = () => {
               <span className="font-label text-label-md text-light-on-surface-variant">
                 Customer Outstanding
               </span>
-              <span className="font-metric text-metric-md text-light-on-secondary-container tabular-nums">
+              <span className="font-metric text-metric-md text-agriculture-green tabular-nums">
                 {formatPKR(storeSummary.customerOutstanding)}
               </span>
             </div>
@@ -748,10 +838,16 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-1">
               <span className="font-label text-label-md text-light-on-surface-variant">
-                Farmer Outstanding
+                Farmer Advances / Payable
               </span>
               <span className="font-metric text-metric-md text-light-on-surface tabular-nums">
-                {formatPKR(aaratSummary.farmerOutstanding)}
+                <span className="text-agriculture-green">
+                  {formatPKR(aaratSummary.farmerAdvancesReceivable ?? 0)} Adv.
+                </span>{' '}
+                ·{' '}
+                <span className="text-error-30">
+                  {formatPKR(aaratSummary.farmerOutstanding)} Due
+                </span>
               </span>
             </div>
           </div>
@@ -1053,7 +1149,7 @@ export const DashboardPage: React.FC = () => {
                 Top receivable khata balances
               </p>
             </div>
-            <span className="font-headline text-headline-sm text-light-primary tabular-nums whitespace-nowrap shrink-0">
+            <span className="font-headline text-headline-sm text-agriculture-green tabular-nums whitespace-nowrap shrink-0">
               {formatPKR(kpis.customerReceivables)}
             </span>
           </header>
@@ -1093,9 +1189,14 @@ export const DashboardPage: React.FC = () => {
                     className="hover:bg-light-surface-variant/60 transition-colors duration-state-change"
                   >
                     <td className="px-4 py-3.5 text-light-on-surface whitespace-nowrap">
-                      <span className="font-label text-label-lg">{c.name}</span>
+                      <div className="flex flex-col">
+                        <span className="font-label text-label-lg">{c.name}</span>
+                        <span className="font-body text-body-sm text-light-on-surface-variant">
+                          {c.address || '—'}
+                        </span>
+                      </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right text-light-primary tabular-nums whitespace-nowrap">
+                    <td className="px-4 py-3.5 text-right text-agriculture-green tabular-nums whitespace-nowrap">
                       <span className="font-label text-label-lg">
                         {formatPKR(c.storeBalance + c.aaratBalance)}
                       </span>
@@ -1130,7 +1231,7 @@ export const DashboardPage: React.FC = () => {
                 Payable balances across suppliers &amp; farmers
               </p>
             </div>
-            <span className="font-headline text-headline-sm text-tertiary-40 tabular-nums whitespace-nowrap shrink-0">
+            <span className="font-headline text-headline-sm text-error-30 tabular-nums whitespace-nowrap shrink-0">
               {formatPKR(kpis.supplierPayables + aaratSummary.farmerOutstanding)}
             </span>
           </header>
@@ -1170,9 +1271,14 @@ export const DashboardPage: React.FC = () => {
                     className="hover:bg-light-surface-variant/60 transition-colors duration-state-change"
                   >
                     <td className="px-4 py-3.5 text-light-on-surface whitespace-nowrap">
-                      <span className="font-label text-label-lg">{p.name}</span>
+                      <div className="flex flex-col">
+                        <span className="font-label text-label-lg">{p.name}</span>
+                        <span className="font-body text-body-sm text-light-on-surface-variant">
+                          {p.location || '—'}
+                        </span>
+                      </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right text-tertiary-40 tabular-nums whitespace-nowrap">
+                    <td className="px-4 py-3.5 text-right text-error-30 tabular-nums whitespace-nowrap">
                       <span className="font-label text-label-lg">{formatPKR(p.balance)}</span>
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
@@ -1201,6 +1307,156 @@ export const DashboardPage: React.FC = () => {
             </table>
           </div>
         </article>
+      </section>
+
+      {/* Section H: Due Payment Alerts Across All 5 Modules */}
+      <section
+        aria-label="Due Payment Alerts"
+        className="bg-light-surface border border-light-outline rounded-md overflow-hidden"
+      >
+        <header className="px-5 py-4 border-b border-light-outline flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-[20px] text-error">
+              notifications_active
+            </span>
+            <div>
+              <h2 className="font-headline text-headline-md text-light-on-surface">
+                Due Payment Alerts ({allDueAlerts.length})
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Live due balances across Customers, Farmers, Suppliers, Employees, and Branches
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 bg-light-surface-variant border border-light-outline rounded p-1">
+            {(
+              [
+                { id: 'all', label: `All (${allDueAlerts.length})` },
+                {
+                  id: 'Customer',
+                  label: `Customers (${allDueAlerts.filter((a) => a.category === 'Customer').length})`,
+                },
+                {
+                  id: 'Farmer',
+                  label: `Farmers (${allDueAlerts.filter((a) => a.category === 'Farmer').length})`,
+                },
+                {
+                  id: 'Supplier',
+                  label: `Suppliers (${allDueAlerts.filter((a) => a.category === 'Supplier').length})`,
+                },
+                {
+                  id: 'Employee',
+                  label: `Employees (${allDueAlerts.filter((a) => a.category === 'Employee').length})`,
+                },
+                {
+                  id: 'Branch',
+                  label: `Branches (${allDueAlerts.filter((a) => a.category === 'Branch').length})`,
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setDueTab(tab.id)}
+                className={`px-2.5 py-1 rounded-sm font-label text-label-sm whitespace-nowrap cursor-pointer ${
+                  dueTab === tab.id
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-light-surface-variant border-b border-light-outline">
+              <tr>
+                <th className="px-5 py-3 font-label text-label-md text-light-on-surface-variant">
+                  Party &amp; Location
+                </th>
+                <th className="px-4 py-3 font-label text-label-md text-light-on-surface-variant">
+                  Category
+                </th>
+                <th className="px-4 py-3 font-label text-label-md text-light-on-surface-variant">
+                  Alert Type
+                </th>
+                <th className="px-4 py-3 text-right font-label text-label-md text-light-on-surface-variant">
+                  Due Amount
+                </th>
+                <th className="px-5 py-3 text-right font-label text-label-md text-light-on-surface-variant">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline">
+              {visibleDueAlerts.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-5 py-6 text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No due payment alerts in this category.
+                  </td>
+                </tr>
+              ) : (
+                visibleDueAlerts.map((alert) => (
+                  <tr key={alert.key} className="hover:bg-light-surface-variant/60">
+                    <td className="px-5 py-3 whitespace-nowrap">
+                      <div className="flex flex-col">
+                        <span className="font-label text-label-lg text-light-on-surface">
+                          {alert.name}
+                        </span>
+                        <span className="font-body text-body-sm text-light-on-surface-variant flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[13px]">location_on</span>
+                          <span>
+                            {alert.location} · {alert.code}
+                          </span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="px-2.5 py-0.5 rounded-full bg-light-surface-variant border border-light-outline font-label text-label-sm">
+                        {alert.category}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                          alert.tone === 'error'
+                            ? 'bg-error-95 text-error-30'
+                            : alert.tone === 'secondary'
+                              ? 'bg-secondary-95 text-light-on-secondary-container'
+                              : 'bg-tertiary-95 text-light-on-tertiary-container'
+                        }`}
+                      >
+                        {alert.dueLabel}
+                      </span>
+                    </td>
+                    <td
+                      className={`px-4 py-3 text-right font-headline text-label-lg tabular-nums whitespace-nowrap ${
+                        alert.tone === 'error' ? 'text-error-30' : 'text-agriculture-green'
+                      }`}
+                    >
+                      {formatPKR(alert.amount)}
+                    </td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <Link
+                        to={alert.to}
+                        className="font-label text-label-md text-light-primary hover:underline"
+                      >
+                        Open &amp; Settle
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
     </>
   );

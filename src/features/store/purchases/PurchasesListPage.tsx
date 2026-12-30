@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { purchaseService } from '@/services/purchaseService';
 import { formatPKR } from '@/lib/formatters';
-import { PurchaseRecord } from '@/types/domain';
+import { PageSizeOption, PurchaseRecord } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
@@ -20,7 +20,7 @@ export const PurchasesListPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
   const [deleteTarget, setDeleteTarget] = useState<PurchaseRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
@@ -41,10 +41,45 @@ export const PurchasesListPage: React.FC = () => {
     }
   };
 
-  const { data: purchases = [] } = useQuery({
-    queryKey: ['purchases'],
-    queryFn: () => purchaseService.list(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, supplierFilter, paymentFilter, statusFilter, sortBy]);
+
+  const { data: purchasePage } = useQuery({
+    queryKey: [
+      'purchases',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      supplierFilter,
+      paymentFilter,
+      statusFilter,
+      sortBy,
+    ],
+    queryFn: () =>
+      purchaseService.listPaginated({
+        page,
+        limit: pageSize,
+        search,
+        supplier: supplierFilter,
+        paymentStatus: paymentFilter,
+        status: statusFilter,
+        sortBy,
+      }),
+    placeholderData: keepPreviousData,
   });
+
+  const paged = purchasePage?.items ?? [];
+  const totalPurchasesCount = purchasePage?.total ?? 0;
+  const summary = purchasePage?.summary ?? {
+    total: 0,
+    paid: 0,
+    remaining: 0,
+    count: 0,
+    suppliers: [] as string[],
+  };
+  const uniqueSuppliers = summary.suppliers;
 
   const getPayStatus = (p: PurchaseRecord) => {
     const rem = Math.max(0, p.totalAmount - p.paidAmount);
@@ -52,50 +87,6 @@ export const PurchasesListPage: React.FC = () => {
     if (rem === 0) return 'Paid';
     return 'Partially Paid';
   };
-
-  const summary = useMemo(() => {
-    const active = purchases.filter((p) => p.status !== 'Reversed');
-    const total = active.reduce((s, p) => s + p.totalAmount, 0);
-    const paid = active.reduce((s, p) => s + p.paidAmount, 0);
-    return {
-      total,
-      paid,
-      remaining: Math.max(0, total - paid),
-      count: purchases.length,
-    };
-  }, [purchases]);
-
-  const uniqueSuppliers = useMemo(
-    () => Array.from(new Set(purchases.map((p) => p.supplierName))),
-    [purchases],
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = purchases.filter((p) => {
-      const pStatus = getPayStatus(p);
-      const okQ =
-        !q || p.id.toLowerCase().includes(q) || p.supplierName.toLowerCase().includes(q);
-      const okSup = supplierFilter === 'all' || p.supplierName === supplierFilter;
-      const okPay = paymentFilter === 'all' || pStatus === paymentFilter;
-      const okSt =
-        statusFilter === 'all' ||
-        (statusFilter === 'Cancelled / Reversed'
-          ? p.status === 'Reversed'
-          : p.status === statusFilter);
-      return okQ && okSup && okPay && okSt;
-    });
-
-    if (sortBy === 'total-desc') return [...list].sort((a, b) => b.totalAmount - a.totalAmount);
-    if (sortBy === 'remaining-desc') {
-      return [...list].sort(
-        (a, b) => b.totalAmount - b.paidAmount - (a.totalAmount - a.paidAmount),
-      );
-    }
-    return list;
-  }, [purchases, search, supplierFilter, paymentFilter, statusFilter, sortBy]);
-
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const clearFilters = () => {
     setSearch('');
@@ -329,7 +320,7 @@ export const PurchasesListPage: React.FC = () => {
             </p>
           </div>
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Showing {paged.length} of {filtered.length} purchases
+            Showing {paged.length} of {totalPurchasesCount} purchases
           </span>
         </header>
 
@@ -409,10 +400,8 @@ export const PurchasesListPage: React.FC = () => {
                     <td
                       className={`px-4 py-4 text-right tabular-nums whitespace-nowrap ${
                         rem === 0
-                          ? 'font-body text-body-md text-light-on-surface-variant'
-                          : pStatus === 'Unpaid'
-                            ? 'font-headline text-headline-sm text-error-30'
-                            : 'font-headline text-headline-sm text-tertiary-40'
+                          ? 'font-body text-body-md text-agriculture-green'
+                          : 'font-headline text-headline-sm text-error-30'
                       }`}
                     >
                       {formatPKR(rem)}
@@ -506,7 +495,7 @@ export const PurchasesListPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalPurchasesCount}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}

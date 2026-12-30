@@ -375,16 +375,30 @@ export const PurchaseDetailsPage: React.FC = () => {
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex items-center justify-between gap-3">
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex items-center justify-between gap-3 ${
+            remaining > 0 ? 'border-error/50' : 'border-light-outline'
+          }`}
+        >
           <div className="flex flex-col gap-1 min-w-0">
             <span className="font-label text-label-md text-light-on-surface-variant">
               Remaining Payable
             </span>
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
+            <span
+              className={`font-metric text-metric-lg tabular-nums ${
+                remaining > 0 ? 'text-error-30' : 'text-agriculture-green'
+              }`}
+            >
               {formatPKR(remaining)}
             </span>
           </div>
-          <div className="w-10 h-10 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+          <div
+            className={`w-10 h-10 rounded flex items-center justify-center shrink-0 ${
+              remaining > 0
+                ? 'bg-error-95 text-error-30'
+                : 'bg-secondary-95 text-agriculture-green'
+            }`}
+          >
             <span className="material-symbols-outlined text-[20px]">account_balance_wallet</span>
           </div>
         </article>
@@ -506,7 +520,11 @@ export const PurchaseDetailsPage: React.FC = () => {
                 <dt className="font-body text-body-sm text-light-on-surface-variant">
                   Outstanding Created
                 </dt>
-                <dd className="font-headline text-headline-sm text-tertiary-40 tabular-nums">
+                <dd
+                  className={`font-headline text-headline-sm tabular-nums ${
+                    remaining > 0 ? 'text-error-30' : 'text-agriculture-green'
+                  }`}
+                >
                   {formatPKR(remaining)}
                 </dd>
               </div>

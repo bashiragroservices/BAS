@@ -31,6 +31,7 @@ export interface DashboardSnapshot {
     todayFarmerPurchases: number;
     totalCommodityKg: number;
     farmerOutstanding: number;
+    farmerAdvancesReceivable?: number;
   };
   chartSeries: Record<ChartPeriod, ChartDataPoint[]>;
   recentTransactions: DashboardTransactionRow[];

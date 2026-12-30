@@ -1,11 +1,46 @@
 import { mockStore } from '@/data/mockStore';
-import { PaymentMethod, PurchaseRecord } from '@/types/domain';
+import { PageSizeOption, PaginatedResponse, PaymentMethod, PurchaseRecord } from '@/types/domain';
 import { httpClient, USE_MOCK_ADAPTER } from './httpClient';
+
+export interface PurchaseListSummary {
+  total: number;
+  paid: number;
+  remaining: number;
+  count: number;
+  suppliers: string[];
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+}
 
 export const purchaseService = {
   async list(): Promise<PurchaseRecord[]> {
     if (!USE_MOCK_ADAPTER) return httpClient.request<PurchaseRecord[]>('/purchases');
     return mockStore.db.purchases.map((p) => ({ ...p, items: [...p.items], payments: [...p.payments] }));
+  },
+
+  async listPaginated(params: {
+    page: number;
+    limit: PageSizeOption;
+    search?: string;
+    supplier?: string;
+    paymentStatus?: string;
+    status?: string;
+    sortBy?: string;
+  }): Promise<PaginatedResponse<PurchaseRecord, PurchaseListSummary>> {
+    if (!USE_MOCK_ADAPTER) {
+      return httpClient.request<PaginatedResponse<PurchaseRecord, PurchaseListSummary>>(
+        `/purchases${buildQuery({ paginated: 'true', ...params })}`,
+      );
+    }
+    const items = mockStore.db.purchases.map((p) => ({ ...p, items: [...p.items], payments: [...p.payments] }));
+    return { items, total: items.length, page: 1, limit: params.limit, totalPages: 1 };
   },
 
   async getById(id: string): Promise<PurchaseRecord | undefined> {

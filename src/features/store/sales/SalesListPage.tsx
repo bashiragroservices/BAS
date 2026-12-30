@@ -1,17 +1,19 @@
-import React, { useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { salesService } from '@/services/salesService';
 import { formatPKR } from '@/lib/formatters';
-import { SaleRecord } from '@/types/domain';
+import { PageSizeOption, SaleRecord } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
+import { FarmerAdvanceModal } from '@/features/aarat/farmers/FarmerAdvanceModal';
 import { SaleDetailsDrawer } from './SaleDetailsDrawer';
 
 export const SalesListPage: React.FC = () => {
   const { id: drawerSaleId } = useParams<{ id?: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -20,13 +22,18 @@ export const SalesListPage: React.FC = () => {
   const openPrintOnMount = Boolean((location.state as { openPrint?: boolean } | null)?.openPrint);
 
   const [search, setSearch] = useState('');
+  const [divisionFilter, setDivisionFilter] = useState<'all' | 'store' | 'aarat' | 'mixed'>(() => {
+    const d = searchParams.get('division');
+    return d === 'aarat' || d === 'store' || d === 'mixed' ? d : 'all';
+  });
   const [dateFilter, setDateFilter] = useState('month');
   const [customerFilter, setCustomerFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
+  const [advanceModalOpen, setAdvanceModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SaleRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
@@ -47,10 +54,47 @@ export const SalesListPage: React.FC = () => {
     }
   };
 
-  const { data: sales = [] } = useQuery({
-    queryKey: ['sales'],
-    queryFn: () => salesService.list(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, divisionFilter, customerFilter, paymentFilter, statusFilter, sortBy]);
+
+  const { data: salesPage } = useQuery({
+    queryKey: [
+      'sales',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      divisionFilter,
+      customerFilter,
+      paymentFilter,
+      statusFilter,
+      sortBy,
+    ],
+    queryFn: () =>
+      salesService.listPaginated({
+        page,
+        limit: pageSize,
+        search,
+        division: divisionFilter,
+        customer: customerFilter,
+        paymentStatus: paymentFilter,
+        status: statusFilter,
+        sortBy,
+      }),
+    placeholderData: keepPreviousData,
   });
+
+  const paged = salesPage?.items ?? [];
+  const totalSalesCount = salesPage?.total ?? 0;
+  const summary = salesPage?.summary ?? {
+    totalSales: 0,
+    totalReceived: 0,
+    outstanding: 0,
+    count: 0,
+    customers: [] as string[],
+  };
+  const uniqueCustomers = summary.customers;
 
   const getPaymentStatus = (s: SaleRecord) => {
     const rem = Math.max(0, s.totalAmount - s.receivedAmount);
@@ -59,49 +103,9 @@ export const SalesListPage: React.FC = () => {
     return 'Partially Paid';
   };
 
-  const summary = useMemo(() => {
-    const activeSales = sales.filter((s) => s.status !== 'Reversed');
-    const totalSales = activeSales.reduce((acc, s) => acc + s.totalAmount, 0);
-    const totalReceived = activeSales.reduce((acc, s) => acc + s.receivedAmount, 0);
-    const outstanding = Math.max(0, totalSales - totalReceived);
-    return {
-      totalSales,
-      totalReceived,
-      outstanding,
-      count: sales.length,
-    };
-  }, [sales]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = sales.filter((s) => {
-      const pStatus = getPaymentStatus(s);
-      const matchesQ =
-        !q ||
-        s.id.toLowerCase().includes(q) ||
-        s.customerName.toLowerCase().includes(q) ||
-        (s.customerPhone || '').includes(q);
-      const matchesCust = customerFilter === 'all' || s.customerName === customerFilter;
-      const matchesPay = paymentFilter === 'all' || pStatus === paymentFilter;
-      const matchesStatus = statusFilter === 'all' || s.status === statusFilter;
-      return matchesQ && matchesCust && matchesPay && matchesStatus;
-    });
-
-    if (sortBy === 'oldest') return [...list].reverse();
-    if (sortBy === 'highest') return [...list].sort((a, b) => b.totalAmount - a.totalAmount);
-    if (sortBy === 'lowest') return [...list].sort((a, b) => a.totalAmount - b.totalAmount);
-    return list;
-  }, [sales, search, customerFilter, paymentFilter, statusFilter, sortBy]);
-
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  const uniqueCustomers = useMemo(
-    () => Array.from(new Set(sales.map((s) => s.customerName))),
-    [sales],
-  );
-
   const clearFilters = () => {
     setSearch('');
+    setDivisionFilter('all');
     setDateFilter('month');
     setCustomerFilter('all');
     setPaymentFilter('all');
@@ -116,13 +120,25 @@ export const SalesListPage: React.FC = () => {
       <section aria-label="Sales Header" className="flex flex-col gap-2">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <h1 className="font-headline text-headline-lg text-light-on-surface">Sales</h1>
+            <h1 className="font-headline text-headline-lg text-light-on-surface">
+              Sales (Store &amp; Aarat Crops)
+            </h1>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              Manage customer sales, invoices, payments and outstanding balances.
+              Sell Agriculture Store products, harvested Aarat crops, or mixed orders from one
+              unified workflow.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAdvanceModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-tertiary-95 border border-harvest-amber/50 text-light-on-tertiary-container hover:bg-tertiary-90/70 whitespace-nowrap transition-colors duration-state-change cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">outbound</span>
+              <span className="font-label text-label-lg">Give Advance (Cash / Items)</span>
+            </button>
+
             <Link
               to="/customers-khata"
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-surface text-light-on-surface border border-light-outline hover:bg-light-surface-variant whitespace-nowrap transition-colors duration-state-change"
@@ -245,6 +261,21 @@ export const SalesListPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="Division"
+            value={divisionFilter}
+            onChange={(e) => {
+              setDivisionFilter(e.target.value as 'all' | 'store' | 'aarat' | 'mixed');
+              setPage(1);
+            }}
+            className="px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-label text-label-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+          >
+            <option value="all">All Types (Store + Aarat)</option>
+            <option value="store">Store Items Only</option>
+            <option value="aarat">Aarat Crops Only</option>
+            <option value="mixed">Mixed (Store + Crop)</option>
+          </select>
+
+          <select
             aria-label="Date range"
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value)}
@@ -341,7 +372,7 @@ export const SalesListPage: React.FC = () => {
             </p>
           </div>
           <span className="font-label text-label-md text-light-on-surface-variant">
-            Showing {paged.length} of {filtered.length} transactions
+            Showing {paged.length} of {totalSalesCount} transactions
           </span>
         </header>
 
@@ -392,9 +423,26 @@ export const SalesListPage: React.FC = () => {
                     className="hover:bg-light-surface-variant/70 transition-colors duration-state-change cursor-pointer"
                   >
                     <td className="px-4 py-4 whitespace-nowrap">
-                      <span className="font-headline text-headline-sm text-light-primary">
-                        {sale.id}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-headline text-headline-sm text-light-primary">
+                          {sale.id}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-label text-[10px] ${
+                            sale.saleDivision === 'aarat'
+                              ? 'bg-tertiary-95 text-light-on-tertiary-container'
+                              : sale.saleDivision === 'mixed'
+                                ? 'bg-secondary-95 text-light-on-secondary-container'
+                                : 'bg-primary-95 text-light-on-primary-container'
+                          }`}
+                        >
+                          {sale.saleDivision === 'aarat'
+                            ? 'Aarat Crop'
+                            : sale.saleDivision === 'mixed'
+                              ? 'Mixed'
+                              : 'Store'}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-4 py-4 font-body text-body-sm text-light-on-surface-variant whitespace-nowrap">
                       {sale.date}
@@ -405,11 +453,16 @@ export const SalesListPage: React.FC = () => {
                           <span className="font-label text-label-lg text-light-on-surface">
                             {sale.customerName}
                           </span>
-                          {(sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
-                            <span className="px-1.5 py-0.5 rounded bg-light-surface-variant border border-light-outline font-label text-[10px] text-light-on-surface-variant">
-                              Walk-in
-                            </span>
-                          )}
+                        {(sale.buyerType === 'farmer' || sale.customerCode.startsWith('FRM-')) && (
+                          <span className="px-1.5 py-0.5 rounded bg-tertiary-95 border border-harvest-amber/40 font-label text-[10px] text-tertiary-40">
+                            Farmer
+                          </span>
+                        )}
+                        {(sale.buyerType === 'walkin' || sale.isWalkIn || sale.customerCode === 'WALK-IN') && (
+                          <span className="px-1.5 py-0.5 rounded bg-light-surface-variant border border-light-outline font-label text-[10px] text-light-on-surface-variant">
+                            Walk-in
+                          </span>
+                        )}
                         </div>
                         <span className="font-body text-body-sm text-light-on-surface-variant">
                           {sale.customerPhone || '—'}
@@ -417,7 +470,11 @@ export const SalesListPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-4 py-4 font-body text-body-md text-light-on-surface whitespace-nowrap">
-                      {sale.itemsCount} Items
+                      {sale.itemsCount === 0 && (sale.cashGiven ?? 0) > 0
+                        ? 'Cash Only'
+                        : (sale.cashGiven ?? 0) > 0
+                          ? `${sale.itemsCount} Items + Cash`
+                          : `${sale.itemsCount} Items`}
                     </td>
                     <td className="px-4 py-4 text-right font-label text-label-lg text-light-on-surface tabular-nums whitespace-nowrap">
                       {formatPKR(sale.totalAmount)}
@@ -429,9 +486,7 @@ export const SalesListPage: React.FC = () => {
                       className={`px-4 py-4 text-right tabular-nums whitespace-nowrap ${
                         rem === 0
                           ? 'font-body text-body-md text-light-on-surface-variant'
-                          : pStatus === 'Unpaid'
-                            ? 'font-headline text-headline-sm text-error-30'
-                            : 'font-headline text-headline-sm text-tertiary-40'
+                          : 'font-headline text-headline-sm text-agriculture-green'
                       }`}
                     >
                       {formatPKR(rem)}
@@ -540,7 +595,7 @@ export const SalesListPage: React.FC = () => {
         )}
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalSalesCount}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}
@@ -554,6 +609,13 @@ export const SalesListPage: React.FC = () => {
         openReceiveInitially={openPayOnMount}
         openPrintInitially={openPrintOnMount}
         onClose={() => navigate('/sales')}
+      />
+
+      <FarmerAdvanceModal
+        open={advanceModalOpen}
+        onClose={() => setAdvanceModalOpen(false)}
+        farmer={null}
+        allowSelectFarmer
       />
 
       <ConfirmDeleteModal

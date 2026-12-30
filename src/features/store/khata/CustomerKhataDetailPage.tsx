@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { khataService } from '@/services/khataService';
 import { salesService } from '@/services/salesService';
-import { aaratService } from '@/services/aaratService';
-import { KhataLedgerEntry, PaymentMethod } from '@/types/domain';
+import { KhataLedgerEntry, PageSizeOption, PaymentMethod } from '@/types/domain';
 import { formatPKR, parseDisplayDateToIso, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { customerPartySchema, paymentSchema } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
@@ -67,7 +66,7 @@ export const CustomerKhataDetailPage: React.FC = () => {
     ref: '',
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
 
   const [payOpen, setPayOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -105,19 +104,51 @@ export const CustomerKhataDetailPage: React.FC = () => {
     queryFn: () => khataService.getCustomer(code),
   });
 
+  const ledgerDivParam =
+    divisionScope === 'Agriculture Store'
+      ? 'store'
+      : divisionScope === 'Aarat Trading'
+        ? 'aarat'
+        : 'all';
+
+  useEffect(() => {
+    setPage(1);
+  }, [code, divisionScope, refSearch, appliedFilters]);
+
+  const { data: ledgerPage } = useQuery({
+    queryKey: [
+      'khata-entries',
+      'customer',
+      'paginated',
+      code,
+      page,
+      pageSize,
+      ledgerDivParam,
+      refSearch,
+      appliedFilters,
+    ],
+    queryFn: () =>
+      khataService.listCustomerLedgerPaginated(code, {
+        page,
+        limit: pageSize,
+        division: ledgerDivParam,
+        from: appliedFilters.from,
+        to: appliedFilters.to,
+        type: appliedFilters.type,
+        search: refSearch || appliedFilters.ref,
+      }),
+    placeholderData: keepPreviousData,
+  });
+
   const { data: entries = [] } = useQuery({
     queryKey: ['khata-entries', 'customer', code],
     queryFn: () => khataService.listLedgerEntries('customer', code),
+    enabled: printOpen,
   });
 
   const { data: allStoreSales = [] } = useQuery({
     queryKey: ['sales'],
     queryFn: () => salesService.list(),
-  });
-
-  const { data: allAaratSales = [] } = useQuery({
-    queryKey: ['aarat-sales'],
-    queryFn: () => aaratService.listSales(),
   });
 
   const unpaidStoreSales = useMemo(() => {
@@ -127,6 +158,7 @@ export const CustomerKhataDetailPage: React.FC = () => {
         (s) =>
           s.customerCode === customer.code &&
           s.status === 'Posted' &&
+          (s.saleDivision ?? 'store') !== 'aarat' &&
           roundPKR(s.totalAmount) - roundPKR(s.receivedAmount) > 0,
       )
       .map((s) => ({
@@ -137,18 +169,20 @@ export const CustomerKhataDetailPage: React.FC = () => {
 
   const unpaidAaratSales = useMemo(() => {
     if (!customer) return [];
-    return allAaratSales
+    return allStoreSales
       .filter(
         (s) =>
           s.customerCode === customer.code &&
           s.status === 'Posted' &&
+          s.saleDivision === 'aarat' &&
           roundPKR(s.totalAmount) - roundPKR(s.receivedAmount) > 0,
       )
       .map((s) => ({
         ...s,
+        commodityName: s.items.map((i) => i.productName).join(', '),
         remaining: Math.max(0, roundPKR(s.totalAmount) - roundPKR(s.receivedAmount)),
       }));
-  }, [allAaratSales, customer]);
+  }, [allStoreSales, customer]);
 
   const totalUnpaidStoreBills = useMemo(
     () => unpaidStoreSales.reduce((s, inv) => s + inv.remaining, 0),
@@ -209,7 +243,8 @@ export const CustomerKhataDetailPage: React.FC = () => {
       const okType =
         ty === 'all' ||
         (ty === 'Opening' && e.reference.startsWith('OPEN')) ||
-        (ty === 'Sale' && e.reference.startsWith('INV')) ||
+        (ty === 'Sale' && e.reference.startsWith('INV') && e.type !== 'Cash Given') ||
+        (ty === 'Cash Given' && e.type === 'Cash Given') ||
         (ty === 'Aarat Sale' && e.reference.startsWith('AAR')) ||
         (ty === 'Payment' && e.credit > 0);
       const okQ =
@@ -220,7 +255,8 @@ export const CustomerKhataDetailPage: React.FC = () => {
     });
   }, [entries, divisionScope, refSearch, appliedFilters]);
 
-  const pagedEntries = filteredEntries.slice((page - 1) * pageSize, page * pageSize);
+  const pagedEntries = ledgerPage?.items ?? [];
+  const totalLedgerEntries = ledgerPage?.total ?? 0;
 
   if (!customer) {
     return (
@@ -234,15 +270,12 @@ export const CustomerKhataDetailPage: React.FC = () => {
   }
 
   const totalBalance = customer.storeBalance + customer.aaratBalance;
-  const totalDebits = entries.reduce((s, e) => s + e.debit, 0);
-  const totalCredits = entries.reduce((s, e) => s + e.credit, 0);
+  const totalDebits = ledgerPage?.summary?.totalDebits ?? 0;
+  const totalCredits = ledgerPage?.summary?.totalCredits ?? 0;
 
-  const filteredDebits = filteredEntries.reduce((s, e) => s + e.debit, 0);
-  const filteredCredits = filteredEntries.reduce((s, e) => s + e.credit, 0);
-  const filteredClosing =
-    filteredEntries.length > 0
-      ? filteredEntries[filteredEntries.length - 1].runningBalance
-      : totalBalance;
+  const filteredDebits = ledgerPage?.summary?.sumDebit ?? 0;
+  const filteredCredits = ledgerPage?.summary?.sumCredit ?? 0;
+  const filteredClosing = ledgerPage?.summary?.closingBalance ?? totalBalance;
 
   const divisionBalance =
     payDivision === 'Agriculture Store' ? customer.storeBalance : customer.aaratBalance;
@@ -377,7 +410,13 @@ export const CustomerKhataDetailPage: React.FC = () => {
                   </span>
                 </span>
               </div>
-              <p className="font-body text-body-md text-light-on-surface-variant">
+              <p className="font-label text-label-md text-light-on-surface flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-light-primary">
+                  location_on
+                </span>
+                <span>{customer.address || 'No location specified'}</span>
+              </p>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
                 Customer Khata Statement — Sales, Payments &amp; Division Receivables
               </p>
             </div>
@@ -564,7 +603,11 @@ export const CustomerKhataDetailPage: React.FC = () => {
           <div className="flex flex-col gap-0.5">
             <span
               className={`font-metric text-metric-lg tabular-nums ${
-                customer.storeBalance < 0 ? 'text-agriculture-green' : 'text-light-primary'
+                customer.storeBalance < 0
+                  ? 'text-error-30'
+                  : customer.storeBalance > 0
+                    ? 'text-agriculture-green'
+                    : 'text-light-on-surface-variant'
               }`}
             >
               {customer.storeBalance < 0
@@ -591,7 +634,11 @@ export const CustomerKhataDetailPage: React.FC = () => {
           <div className="flex flex-col gap-0.5">
             <span
               className={`font-metric text-metric-lg tabular-nums ${
-                customer.aaratBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+                customer.aaratBalance < 0
+                  ? 'text-error-30'
+                  : customer.aaratBalance > 0
+                    ? 'text-agriculture-green'
+                    : 'text-light-on-surface-variant'
               }`}
             >
               {customer.aaratBalance < 0
@@ -606,19 +653,39 @@ export const CustomerKhataDetailPage: React.FC = () => {
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex flex-col justify-between gap-2">
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex flex-col justify-between gap-2 ${
+            totalBalance < 0
+              ? 'border-error/50'
+              : totalBalance > 0
+                ? 'border-agriculture-green/50'
+                : 'border-light-outline'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface whitespace-nowrap">
               {totalBalance < 0 ? 'Total Advance Credit' : 'Total Receivable'}
             </span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <div
+              className={`w-8 h-8 rounded flex items-center justify-center shrink-0 ${
+                totalBalance < 0
+                  ? 'bg-error-95 text-error-30'
+                  : totalBalance > 0
+                    ? 'bg-secondary-95 text-agriculture-green'
+                    : 'bg-light-surface-variant text-light-on-surface-variant'
+              }`}
+            >
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
             <span
               className={`font-metric text-metric-lg tabular-nums ${
-                totalBalance < 0 ? 'text-agriculture-green' : 'text-tertiary-40'
+                totalBalance < 0
+                  ? 'text-error-30'
+                  : totalBalance > 0
+                    ? 'text-agriculture-green'
+                    : 'text-light-on-surface-variant'
               }`}
             >
               {totalBalance < 0
@@ -705,6 +772,7 @@ export const CustomerKhataDetailPage: React.FC = () => {
               <option value="all">All Transactions</option>
               <option value="Opening">Opening Balance</option>
               <option value="Sale">Store Sales</option>
+              <option value="Cash Given">Cash / Money Issued</option>
               <option value="Aarat Sale">Aarat Sales</option>
               <option value="Payment">Payments Received</option>
             </select>
@@ -830,7 +898,13 @@ export const CustomerKhataDetailPage: React.FC = () => {
                       {entry.date}
                     </td>
                     <td className="px-3 py-3.5 font-label text-label-md text-light-primary whitespace-nowrap">
-                      {entry.reference}
+                      {entry.reference.startsWith('INV-') ? (
+                        <Link to={`/sales/${entry.reference}`} className="hover:underline">
+                          {entry.reference}
+                        </Link>
+                      ) : (
+                        entry.reference
+                      )}
                     </td>
                     <td className="px-3 py-3.5 whitespace-nowrap">
                       <span
@@ -854,7 +928,11 @@ export const CustomerKhataDetailPage: React.FC = () => {
                     </td>
                     <td
                       className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
-                        entry.runningBalance < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+                        entry.runningBalance < 0
+                          ? 'text-error-30'
+                          : entry.runningBalance > 0
+                            ? 'text-agriculture-green'
+                            : 'text-light-on-surface'
                       }`}
                     >
                       {entry.runningBalance < 0
@@ -890,7 +968,11 @@ export const CustomerKhataDetailPage: React.FC = () => {
                 </td>
                 <td
                   className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
-                    filteredClosing < 0 ? 'text-agriculture-green' : 'text-light-on-surface'
+                    filteredClosing < 0
+                      ? 'text-error-30'
+                      : filteredClosing > 0
+                        ? 'text-agriculture-green'
+                        : 'text-light-on-surface'
                   }`}
                 >
                   {filteredClosing < 0
@@ -912,7 +994,7 @@ export const CustomerKhataDetailPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filteredEntries.length}
+          totalItems={totalLedgerEntries}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}
@@ -1002,11 +1084,11 @@ export const CustomerKhataDetailPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setPayOpen(false);
-                          navigate(`/aarat/sales/${inv.id}`, { state: { openPay: true } });
+                          navigate(`/sales/${inv.id}`, { state: { openPay: true } });
                         }}
                         className="px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-md cursor-pointer whitespace-nowrap"
                       >
-                        Receive in Aarat →
+                        Receive in Sales →
                       </button>
                     </div>
                   </div>

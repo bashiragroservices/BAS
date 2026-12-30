@@ -1,11 +1,53 @@
 import { mockStore } from '@/data/mockStore';
-import { Product, StockMovement } from '@/types/domain';
+import { PageSizeOption, PaginatedResponse, Product, StockMovement } from '@/types/domain';
 import { httpClient, USE_MOCK_ADAPTER } from './httpClient';
+
+export interface ProductListSummary {
+  count: number;
+  totalValue: number;
+  lowStock: number;
+  outOfStock: number;
+  brands: string[];
+}
+
+export interface StockMovementSummary {
+  totalIn: number;
+  totalOut: number;
+  netChange: number;
+  months: string[];
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+}
 
 export const stockService = {
   async listProducts(): Promise<Product[]> {
     if (!USE_MOCK_ADAPTER) return httpClient.request<Product[]>('/stock/products');
     return mockStore.db.products.map((p) => ({ ...p }));
+  },
+
+  async listProductsPaginated(params: {
+    page: number;
+    limit: PageSizeOption;
+    search?: string;
+    category?: string;
+    status?: string;
+    brand?: string;
+    sortBy?: string;
+  }): Promise<PaginatedResponse<Product, ProductListSummary>> {
+    if (!USE_MOCK_ADAPTER) {
+      return httpClient.request<PaginatedResponse<Product, ProductListSummary>>(
+        `/stock/products${buildQuery({ paginated: 'true', ...params })}`,
+      );
+    }
+    const items = mockStore.db.products.map((p) => ({ ...p }));
+    return { items, total: items.length, page: 1, limit: params.limit, totalPages: 1 };
   },
 
   async getProductByCode(code: string): Promise<Product | undefined> {
@@ -21,6 +63,22 @@ export const stockService = {
     }
     return mockStore.db.stockMovements.filter(
       (m) => !productCode || m.productCode === productCode,
+    );
+  },
+
+  async listMovementsPaginated(
+    productCode: string,
+    params: {
+      page: number;
+      limit: PageSizeOption;
+      search?: string;
+      type?: string;
+      date?: string;
+      period?: string;
+    },
+  ): Promise<PaginatedResponse<StockMovement, StockMovementSummary>> {
+    return httpClient.request<PaginatedResponse<StockMovement, StockMovementSummary>>(
+      `/stock/products/${productCode}/movements${buildQuery({ paginated: 'true', ...params })}`,
     );
   },
 

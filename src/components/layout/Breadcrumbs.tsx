@@ -54,13 +54,12 @@ function getDefaultTrail(pathname: string): BreadcrumbItem[] | null {
       { label: 'Product Stock Details' },
     ];
   }
-  if (pathname === '/sales' || /^\/sales\/INV-/i.test(pathname)) {
-    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Agriculture Store' }, { label: 'Sales' }];
+  if (pathname === '/sales' || /^\/sales\/(INV|AAR)-/i.test(pathname)) {
+    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Sales' }];
   }
   if (pathname.startsWith('/sales/new') || (pathname.startsWith('/sales/') && pathname.endsWith('/edit'))) {
     return [
       { label: 'Dashboard', to: '/dashboard' },
-      { label: 'Agriculture Store' },
       { label: 'Sales', to: '/sales' },
       { label: pathname.includes('/edit') ? 'Edit Sale' : 'Create New Sale' },
     ];
@@ -88,13 +87,13 @@ function getDefaultTrail(pathname: string): BreadcrumbItem[] | null {
     ];
   }
   if (pathname === '/aarat/farmers') {
-    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Aarat Trading' }, { label: 'Farmers Khata' }];
+    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Aarat Trading' }, { label: 'Farmers' }];
   }
   if (pathname === '/aarat/farmers/new' || (pathname.startsWith('/aarat/farmers/') && pathname.endsWith('/edit'))) {
     return [
       { label: 'Dashboard', to: '/dashboard' },
       { label: 'Aarat Trading' },
-      { label: 'Farmers Khata', to: '/aarat/farmers' },
+      { label: 'Farmers', to: '/aarat/farmers' },
       { label: pathname.endsWith('/edit') ? 'Edit Farmer' : 'Add New Farmer' },
     ];
   }
@@ -102,19 +101,19 @@ function getDefaultTrail(pathname: string): BreadcrumbItem[] | null {
     return [
       { label: 'Dashboard', to: '/dashboard' },
       { label: 'Aarat Trading' },
-      { label: 'Farmers Khata', to: '/aarat/farmers' },
+      { label: 'Farmers', to: '/aarat/farmers' },
       { label: 'Farmer Khata' },
     ];
   }
   if (pathname === '/aarat/purchases') {
-    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Aarat Trading' }, { label: 'Aarat Purchases' }];
+    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Aarat Trading' }, { label: 'Crop Arrivals' }];
   }
   if (pathname.startsWith('/aarat/purchases/new') || (pathname.startsWith('/aarat/purchases/') && pathname.endsWith('/edit'))) {
     return [
       { label: 'Dashboard', to: '/dashboard' },
       { label: 'Aarat Trading' },
-      { label: 'Aarat Purchases', to: '/aarat/purchases' },
-      { label: pathname.includes('/edit') ? 'Edit Aarat Purchase' : 'Add New Aarat Purchase' },
+      { label: 'Crop Arrivals', to: '/aarat/purchases' },
+      { label: pathname.includes('/edit') ? 'Edit Crop Arrival' : 'Record Crop Arrival' },
     ];
   }
   if (pathname.startsWith('/aarat/purchases/')) {
@@ -153,6 +152,28 @@ function getDefaultTrail(pathname: string): BreadcrumbItem[] | null {
       { label: 'Aarat Trading' },
       { label: 'Aarat Sales', to: '/aarat/sales' },
       { label: pathname.includes('/edit') ? 'Edit Aarat Sale' : 'Create New Aarat Sale' },
+    ];
+  }
+  if (pathname === '/payroll') {
+    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Staff & Payroll' }, { label: 'Payroll' }];
+  }
+  if (pathname.startsWith('/payroll/')) {
+    return [
+      { label: 'Dashboard', to: '/dashboard' },
+      { label: 'Staff & Payroll' },
+      { label: 'Payroll', to: '/payroll' },
+      { label: pathname.replace('/payroll/', '') },
+    ];
+  }
+  if (pathname === '/branches') {
+    return [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Branch Network' }, { label: 'Branches' }];
+  }
+  if (pathname.startsWith('/branches/')) {
+    return [
+      { label: 'Dashboard', to: '/dashboard' },
+      { label: 'Branch Network' },
+      { label: 'Branches', to: '/branches' },
+      { label: pathname.replace('/branches/', '') },
     ];
   }
   return null;

@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { stockService } from '@/services/stockService';
+import { branchService } from '@/services/branchService';
 import { formatPKR } from '@/lib/formatters';
-import { Product, StockStatus } from '@/types/domain';
+import { PageSizeOption, Product, StockStatus } from '@/types/domain';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
 import { Pagination } from '@/components/ui/Pagination';
+import { BranchTransferModal } from '@/features/branches/BranchTransferModal';
 
 export const StockManagementPage: React.FC = () => {
   const navigate = useNavigate();
@@ -20,10 +22,11 @@ export const StockManagementPage: React.FC = () => {
   const [brandFilter, setBrandFilter] = useState('all');
   const [sortBy, setSortBy] = useState('default');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
+  const [requestProductCode, setRequestProductCode] = useState<string | null>(null);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -41,10 +44,58 @@ export const StockManagementPage: React.FC = () => {
     }
   };
 
-  const { data: products = [] } = useQuery({
-    queryKey: ['products'],
-    queryFn: () => stockService.listProducts(),
+  useEffect(() => {
+    setPage(1);
+  }, [search, catFilter, statusFilter, brandFilter, sortBy]);
+
+  const { data: productPage } = useQuery({
+    queryKey: [
+      'products',
+      'paginated',
+      page,
+      pageSize,
+      search,
+      catFilter,
+      statusFilter,
+      brandFilter,
+      sortBy,
+    ],
+    queryFn: () =>
+      stockService.listProductsPaginated({
+        page,
+        limit: pageSize,
+        search,
+        category: catFilter,
+        status: statusFilter,
+        brand: brandFilter,
+        sortBy,
+      }),
+    placeholderData: keepPreviousData,
   });
+
+  const paged = productPage?.items ?? [];
+  const totalProductsCount = productPage?.total ?? 0;
+  const summary = productPage?.summary ?? {
+    count: 0,
+    totalValue: 0,
+    lowStock: 0,
+    outOfStock: 0,
+    brands: [] as string[],
+  };
+  const uniqueBrands = summary.brands;
+
+  const { data: branchAvailability = [] } = useQuery({
+    queryKey: ['branch-stock-availability'],
+    queryFn: () => branchService.getStockAvailability(),
+  });
+
+  const branchQtyByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of branchAvailability) {
+      map.set(item.productCode, (map.get(item.productCode) || 0) + item.availableQty);
+    }
+    return map;
+  }, [branchAvailability]);
 
   const getStockStatus = (p: Product): StockStatus => {
     if (p.availableQty <= 0) return 'Out of Stock';
@@ -57,46 +108,6 @@ export const StockManagementPage: React.FC = () => {
     if (category === 'Fertilizers') return 'bg-primary-95 text-light-on-primary-container';
     return 'bg-tertiary-95 text-light-on-tertiary-container';
   };
-
-  const summary = useMemo(() => {
-    const totalValue = products.reduce((s, p) => s + p.availableQty * p.purchasePrice, 0);
-    const lowStock = products.filter((p) => getStockStatus(p) === 'Low Stock').length;
-    const outOfStock = products.filter((p) => getStockStatus(p) === 'Out of Stock').length;
-    return {
-      count: products.length,
-      totalValue,
-      lowStock,
-      outOfStock,
-    };
-  }, [products]);
-
-  const uniqueBrands = useMemo(
-    () => Array.from(new Set(products.map((p) => p.brand))),
-    [products],
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = products.filter((p) => {
-      const st = getStockStatus(p);
-      const okQ =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q);
-      const okCat = catFilter === 'all' || p.category.startsWith(catFilter);
-      const okSt = statusFilter === 'all' || st === statusFilter;
-      const okBr = brandFilter === 'all' || p.brand === brandFilter;
-      return okQ && okCat && okSt && okBr;
-    });
-
-    if (sortBy === 'name-asc') return [...list].sort((a, b) => a.name.localeCompare(b.name));
-    if (sortBy === 'stock-asc') return [...list].sort((a, b) => a.availableQty - b.availableQty);
-    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.salePrice - a.salePrice);
-    return list;
-  }, [products, search, catFilter, statusFilter, brandFilter, sortBy]);
-
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const clearFilters = () => {
     setSearch('');
@@ -395,6 +406,18 @@ export const StockManagementPage: React.FC = () => {
                       >
                         {p.availableQty} {p.unit}
                       </span>
+                      {(branchQtyByProduct.get(p.code) || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRequestProductCode(p.code);
+                          }}
+                          className="block ml-auto mt-0.5 font-label text-[11px] text-light-primary hover:underline cursor-pointer"
+                        >
+                          +{branchQtyByProduct.get(p.code)} @ Branches (Request)
+                        </button>
+                      )}
                     </td>
                     <td className="px-5 py-4 text-right text-light-on-surface-variant tabular-nums whitespace-nowrap">
                       <span className="font-body text-body-md">{formatPKR(p.purchasePrice)}</span>
@@ -432,6 +455,15 @@ export const StockManagementPage: React.FC = () => {
                             label: 'Full Stock Ledger',
                             onClick: () => navigate(`/stock/${p.code}`),
                           },
+                          ...((branchQtyByProduct.get(p.code) || 0) > 0
+                            ? [
+                                {
+                                  icon: 'swap_horiz',
+                                  label: 'Request Stock from Branch',
+                                  onClick: () => setRequestProductCode(p.code),
+                                },
+                              ]
+                            : []),
                           {
                             icon: 'tune',
                             label: 'Write Off / Reduce Stock',
@@ -463,7 +495,7 @@ export const StockManagementPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filtered.length}
+          totalItems={totalProductsCount}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}
@@ -492,6 +524,15 @@ export const StockManagementPage: React.FC = () => {
           ) : null
         }
       />
+
+      {requestProductCode && (
+        <BranchTransferModal
+          open={Boolean(requestProductCode)}
+          onClose={() => setRequestProductCode(null)}
+          mode="request"
+          initialProductCode={requestProductCode}
+        />
+      )}
     </>
   );
 };

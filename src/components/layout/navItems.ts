@@ -53,22 +53,34 @@ export const AARAT_LINKS: NavItem[] = [
     matchPrefixes: ['/aarat/farmers'],
   },
   {
-    label: 'Aarat Purchases',
+    label: 'Crop Arrivals',
     to: '/aarat/purchases',
     icon: 'scale',
     matchPrefixes: ['/aarat/purchases'],
   },
   {
-    label: 'Commodity Stock',
+    label: 'Crop Stock',
     to: '/aarat/commodities',
     icon: 'grain',
     matchPrefixes: ['/aarat/commodities'],
   },
+];
+
+export const PAYROLL_LINKS: NavItem[] = [
   {
-    label: 'Aarat Sales',
-    to: '/aarat/sales',
-    icon: 'local_shipping',
-    matchPrefixes: ['/aarat/sales'],
+    label: 'Staff Payroll',
+    to: '/payroll',
+    icon: 'badge',
+    matchPrefixes: ['/payroll'],
+  },
+];
+
+export const BRANCH_LINKS: NavItem[] = [
+  {
+    label: 'Branches',
+    to: '/branches',
+    icon: 'store',
+    matchPrefixes: ['/branches'],
   },
 ];
 

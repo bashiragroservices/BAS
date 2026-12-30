@@ -113,3 +113,45 @@ export const commoditySchema = z.object({
   minAlertKg: z.coerce.number().min(0),
   openingKg: z.coerce.number().min(0),
 });
+
+export const employeePartySchema = z.object({
+  name: z.string().trim().min(2, 'Employee name is required').max(140),
+  designation: z.string().trim().min(2, 'Role / Designation is required').max(100),
+  branchCode: z.string().trim().max(24).optional().default(''),
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((v) => v === '' || v.length >= 7, {
+      message: 'Valid phone number (min 7 characters) or leave blank',
+    })
+    .optional()
+    .default(''),
+  cnic: z.string().trim().max(24).optional().default(''),
+  address: z.string().trim().max(240).optional().default(''),
+  agreedSalary: z.coerce.number().min(0, 'Agreed salary cannot be negative').max(99_999_999),
+  openingBalanceType: z.enum(['payable', 'advance']).default('payable'),
+  openingBalance: z.coerce.number().min(0, 'Opening balance cannot be negative').max(99_999_999).default(0),
+  status: z.enum(['Active', 'Inactive']).default('Active'),
+  notes: z.string().trim().max(1000).optional().default(''),
+});
+
+export const branchPartySchema = z.object({
+  name: z.string().trim().min(2, 'Branch name is required').max(140),
+  managerName: z.string().trim().max(140).optional().default(''),
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((v) => v === '' || v.length >= 7, {
+      message: 'Valid phone number (min 7 characters) or leave blank',
+    })
+    .optional()
+    .default(''),
+  address: z.string().trim().min(2, 'Branch city / address is required').max(240),
+  openingBalanceType: z.enum(['receivable', 'advance']).default('receivable'),
+  openingBalance: z.coerce.number().min(0, 'Opening balance cannot be negative').max(99_999_999).default(0),
+  status: z.enum(['Active', 'Inactive']).default('Active'),
+  notes: z.string().trim().max(1000).optional().default(''),
+});
+

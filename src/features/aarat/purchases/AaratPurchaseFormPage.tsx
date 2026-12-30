@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { AaratDeduction } from '@/types/domain';
@@ -10,6 +10,8 @@ import { Modal } from '@/components/ui/Modal';
 
 export const AaratPurchaseFormPage: React.FC = () => {
   const { id: editId } = useParams<{ id?: string }>();
+  const [searchParams] = useSearchParams();
+  const initialFarmerParam = searchParams.get('farmer') || '';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -30,26 +32,23 @@ export const AaratPurchaseFormPage: React.FC = () => {
     enabled: Boolean(editId),
   });
 
-  const [farmerCode, setFarmerCode] = useState('FRM-001');
-  const [commodityCode, setCommodityCode] = useState('CMD-101');
+  const [farmerCode, setFarmerCode] = useState(initialFarmerParam);
+  const [commodityCode, setCommodityCode] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(() => todayIsoDate());
-  const [vehicleRef, setVehicleRef] = useState('OKR-4412');
+  const [vehicleRef, setVehicleRef] = useState('');
   const [lotRef, setLotRef] = useState('');
   const [weightUnit, setWeightUnit] = useState<'Mann' | 'KG' | 'Ton'>('Mann');
   const [kgPerMann, setKgPerMann] = useState(40);
   const [rateBasis, setRateBasis] = useState<'Mann' | 'KG' | '100KG'>('Mann');
-  const [agreedRate, setAgreedRate] = useState(4200);
-  const [grossWeightInput, setGrossWeightInput] = useState(128.5);
-  const [tareWeightInput, setTareWeightInput] = useState(3.5);
+  const [agreedRate, setAgreedRate] = useState(0);
+  const [grossWeightInput, setGrossWeightInput] = useState(0);
+  const [tareWeightInput, setTareWeightInput] = useState(0);
+  const [adjustAgainstAdvance, setAdjustAgainstAdvance] = useState(true);
   const [paidNow, setPaidNow] = useState(0);
   const [payMethod, setPayMethod] = useState('Cash');
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
-  const [deductions, setDeductions] = useState<AaratDeduction[]>([
-    { id: 'd1', type: 'Commission (Arhat)', description: '2.0% standard arhat fee', amount: 10500 },
-    { id: 'd2', type: 'Loading / Palledari', description: '125 Mann @ PKR 26/Mann', amount: 3250 },
-    { id: 'd3', type: 'Moisture / Quality', description: '1.2% moisture adjustment', amount: 2000 },
-  ]);
+  const [deductions, setDeductions] = useState<AaratDeduction[]>([]);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [farmerModalOpen, setFarmerModalOpen] = useState(false);
@@ -77,22 +76,30 @@ export const AaratPurchaseFormPage: React.FC = () => {
       setGrossWeightInput(existing.grossWeightKg / 40);
       setTareWeightInput(existing.bardanaKg / 40);
       setDeductions(existing.deductions);
+      setAdjustAgainstAdvance((existing.advanceAdjusted ?? 0) > 0 || existing.status === 'Draft');
       setPaidNow(existing.paidAmount);
       setPayNotes(existing.notes || '');
     }
   }, [existing]);
 
   useEffect(() => {
-    if (!editId && farmers.length > 0 && !farmers.some((f) => f.code === farmerCode)) {
-      setFarmerCode(farmers[0]!.code);
+    if (!editId && initialFarmerParam && farmers.some((f) => f.code === initialFarmerParam)) {
+      setFarmerCode(initialFarmerParam);
+    } else if (!editId && farmers.length > 0 && !farmers.some((f) => f.code === farmerCode)) {
+      const first = farmers.find((f) => f.status === 'Active') ?? farmers[0]!;
+      setFarmerCode(first.code);
     }
-  }, [editId, farmers, farmerCode]);
+  }, [editId, initialFarmerParam, farmers, farmerCode]);
 
   useEffect(() => {
     if (!editId && commodities.length > 0 && !commodities.some((c) => c.code === commodityCode)) {
-      setCommodityCode(commodities[0]!.code);
+      const first = commodities.find((c) => c.status === 'Active') ?? commodities[0]!;
+      setCommodityCode(first.code);
+      if (first.avgRatePerMann > 0 && agreedRate === 0) {
+        setAgreedRate(first.avgRatePerMann);
+      }
     }
-  }, [editId, commodities, commodityCode]);
+  }, [editId, commodities, commodityCode, agreedRate]);
 
   const selectedFarmer = useMemo(
     () => farmers.find((f) => f.code === farmerCode) ?? farmers[0],
@@ -104,7 +111,7 @@ export const AaratPurchaseFormPage: React.FC = () => {
   );
 
   const netWeightInput = Math.max(0, grossWeightInput - tareWeightInput);
-  const weightInvalid = tareWeightInput >= grossWeightInput;
+  const weightInvalid = grossWeightInput <= 0 || tareWeightInput >= grossWeightInput;
 
   const toKgFactor = weightUnit === 'Mann' ? kgPerMann : weightUnit === 'Ton' ? 1000 : 1;
   const grossWeightKg = Math.round(grossWeightInput * toKgFactor * 100) / 100;
@@ -124,22 +131,47 @@ export const AaratPurchaseFormPage: React.FC = () => {
 
   const totalDeductions = deductions.reduce((s, d) => s + roundPKR(d.amount), 0);
   const netPayable = Math.max(0, grossAmount - totalDeductions);
-  const effectivePaid = isPostedEdit && existing ? existing.paidAmount : Math.min(netPayable, roundPKR(paidNow));
-  const belowPaidFloor = isPostedEdit && existing ? netPayable < existing.paidAmount : false;
-  const remaining = Math.max(0, netPayable - effectivePaid);
+
+  const priorFarmerBalance = useMemo(() => {
+    if (!selectedFarmer) return 0;
+    if (isPostedEdit && existing && selectedFarmer.code === existing.farmerCode) {
+      const oldNet = Math.max(
+        0,
+        existing.grossAmount - existing.deductions.reduce((s, d) => s + roundPKR(d.amount), 0),
+      );
+      return selectedFarmer.currentPayable - oldNet;
+    }
+    return selectedFarmer.currentPayable;
+  }, [selectedFarmer, isPostedEdit, existing]);
+
+  const priorAdvanceOwed = priorFarmerBalance < 0 ? Math.abs(priorFarmerBalance) : 0;
+  const advanceAdjusted = adjustAgainstAdvance ? Math.min(netPayable, priorAdvanceOwed) : 0;
+  const excessAdvanceRemaining = Math.max(0, priorAdvanceOwed - advanceAdjusted);
+  const cashPayableCeiling = Math.max(0, netPayable - advanceAdjusted);
+  const effectivePaid =
+    isPostedEdit && existing ? existing.paidAmount : Math.min(cashPayableCeiling, roundPKR(paidNow));
+  const belowPaidFloor =
+    isPostedEdit && existing ? cashPayableCeiling < existing.paidAmount : false;
+  const remaining = Math.max(0, cashPayableCeiling - effectivePaid);
   const payStatus =
-    effectivePaid === 0 ? 'Unpaid' : remaining === 0 ? 'Paid' : 'Partially Paid';
+    cashPayableCeiling === 0 && advanceAdjusted > 0
+      ? 'Paid'
+      : effectivePaid === 0
+        ? 'Unpaid'
+        : remaining === 0
+          ? 'Paid'
+          : 'Partially Paid';
 
   const buildPayload = (status: 'Posted' | 'Draft') => ({
     id: editId,
     date: formatIsoToDisplayDate(purchaseDate),
     isoDate: purchaseDate,
-    farmerCode: selectedFarmer?.code || 'FRM-001',
-    farmerName: selectedFarmer?.name || 'Haji Boota',
-    village: selectedFarmer?.village || 'Chak 18/GD, Okara',
-    phone: selectedFarmer?.phone || '0300-4455661',
-    commodityCode: selectedCommodity?.code || 'CMD-101',
-    commodityName: selectedCommodity?.name || 'Super Basmati Paddy',
+    farmerCode: selectedFarmer?.code || '',
+    farmerName: selectedFarmer?.name || '',
+    village: selectedFarmer?.village || '',
+    phone: selectedFarmer?.phone || '',
+    commodityCode: selectedCommodity?.code || '',
+    commodityName: selectedCommodity?.name || '',
     grossWeightKg,
     bardanaKg,
     netWeightKg,
@@ -151,6 +183,7 @@ export const AaratPurchaseFormPage: React.FC = () => {
           : roundPKR((agreedRate / 100) * kgPerMann),
     grossAmount,
     deductions,
+    adjustAgainstAdvance,
     paidAmount: effectivePaid,
     status,
     vehicleRef: vehicleRef.trim() || undefined,
@@ -239,7 +272,7 @@ export const AaratPurchaseFormPage: React.FC = () => {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 id="page-heading" className="font-headline text-headline-lg text-light-on-surface">
-              {editId ? `Edit Aarat Purchase — ${editId}` : 'Add New Aarat Purchase'}
+              {editId ? `Edit Crop Arrival — ${editId}` : 'Record Harvest Crop Arrival'}
             </h1>
             {existing && (
               <span className="px-2.5 py-0.5 rounded-full bg-tertiary-95 text-light-on-tertiary-container font-label text-label-md">
@@ -248,7 +281,8 @@ export const AaratPurchaseFormPage: React.FC = () => {
             )}
           </div>
           <p className="font-body text-body-md text-light-on-surface-variant">
-            Record commodity weights, unit rate, itemized deductions, and farmer payment.
+            Weigh harvested farmer crop, reconcile against cash &amp; input advances, and credit Crop
+            Stock.
           </p>
         </div>
 
@@ -466,15 +500,69 @@ export const AaratPurchaseFormPage: React.FC = () => {
             </div>
             <div className="flex flex-col gap-0.5 sm:text-right">
               <span className="font-label text-label-sm text-light-on-surface-variant">
-                Current Farmer Payable
+                {priorFarmerBalance < 0 ? 'Prior Advance Owed by Farmer' : 'Prior Payable to Farmer'}
               </span>
-              <span className="font-headline text-headline-sm text-tertiary-40 tabular-nums">
-                {formatPKR(selectedFarmer.currentPayable)}
+              <span
+                className={`font-headline text-headline-sm tabular-nums ${
+                  priorFarmerBalance < 0 ? 'text-tertiary-40' : 'text-light-on-secondary-container'
+                }`}
+              >
+                {priorFarmerBalance < 0
+                  ? `${formatPKR(Math.abs(priorFarmerBalance))} Advance Receivable`
+                  : formatPKR(priorFarmerBalance)}
               </span>
             </div>
           </div>
         )}
       </section>
+
+      {/* Advance vs Crop Reconciliation Preview */}
+      {selectedFarmer && (priorAdvanceOwed > 0 || netPayable > 0) && (
+        <section
+          aria-label="Advance vs Crop Reconciliation"
+          className={`rounded-md border p-4 sm:p-5 flex flex-col gap-3 ${
+            priorAdvanceOwed > 0 && netPayable > 0 && netPayable < priorAdvanceOwed
+              ? 'bg-tertiary-95 border-harvest-amber/60'
+              : priorAdvanceOwed > 0 && netPayable >= priorAdvanceOwed
+                ? 'bg-secondary-95/70 border-agriculture-green/40'
+                : 'bg-light-surface border-light-outline'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[20px] text-light-primary">
+                balance
+              </span>
+              <div>
+                <h2 className="font-headline text-headline-sm text-light-on-surface">
+                  Advance &amp; Crop Reconciliation
+                </h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  {priorAdvanceOwed === 0
+                    ? 'Farmer has no pending cash/item advance balance.'
+                    : netPayable >= priorAdvanceOwed
+                      ? `Farmer took LESS (${formatPKR(priorAdvanceOwed)} adv vs ${formatPKR(netPayable)} crop). Net ${formatPKR(cashPayableCeiling)} payable to farmer.`
+                      : `Farmer took MORE (${formatPKR(priorAdvanceOwed)} adv vs ${formatPKR(netPayable)} crop). ${formatPKR(excessAdvanceRemaining)} remains receivable after this crop.`}
+                </p>
+              </div>
+            </div>
+
+            {priorAdvanceOwed > 0 && (
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-light-surface border border-light-outline cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={adjustAgainstAdvance}
+                  onChange={(e) => setAdjustAgainstAdvance(e.target.checked)}
+                  className="accent-light-primary"
+                />
+                <span className="font-label text-label-md text-light-on-surface">
+                  Deduct prior advances ({formatPKR(priorAdvanceOwed)})
+                </span>
+              </label>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* 2. Weight, Unit Conversion & Rate Calculation */}
       <section
@@ -819,15 +907,15 @@ export const AaratPurchaseFormPage: React.FC = () => {
                   htmlFor="paid-now"
                   className="block font-label text-label-lg text-light-on-surface"
                 >
-                  {isPostedEdit ? 'Already Paid (PKR)' : 'Paid Now (PKR)'}
+                  {isPostedEdit ? 'Already Paid (PKR)' : 'Cash Paid Now (PKR)'}
                 </label>
-                {!isPostedEdit && !isReversed && (
+                {!isPostedEdit && !isReversed && cashPayableCeiling > 0 && (
                   <button
                     type="button"
-                    onClick={() => setPaidNow(netPayable)}
+                    onClick={() => setPaidNow(cashPayableCeiling)}
                     className="font-label text-label-sm text-light-primary hover:underline cursor-pointer"
                   >
-                    Full Net Payable
+                    Full Due ({formatPKR(cashPayableCeiling)})
                   </button>
                 )}
               </div>
@@ -835,12 +923,19 @@ export const AaratPurchaseFormPage: React.FC = () => {
                 id="paid-now"
                 type="number"
                 min={0}
-                max={netPayable}
+                max={cashPayableCeiling}
                 value={effectivePaid}
-                disabled={isPostedEdit || isReversed}
-                onChange={(e) => setPaidNow(Math.max(0, Number(e.target.value)))}
+                disabled={isPostedEdit || isReversed || cashPayableCeiling === 0}
+                onChange={(e) =>
+                  setPaidNow(Math.min(cashPayableCeiling, Math.max(0, Number(e.target.value))))
+                }
                 className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary focus:bg-light-surface disabled:opacity-60 disabled:cursor-not-allowed"
               />
+              {cashPayableCeiling === 0 && advanceAdjusted > 0 && (
+                <p className="mt-1 font-body text-[11px] text-tertiary-40">
+                  100% of this crop bill is absorbed by prior advances taken by the farmer.
+                </p>
+              )}
               {isPostedEdit && (
                 <p className="mt-1 font-body text-[11px] text-light-on-surface-variant">
                   Edit or delete existing payments from Purchase Details or Farmer Khata.
@@ -914,18 +1009,22 @@ export const AaratPurchaseFormPage: React.FC = () => {
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="font-label text-label-sm text-light-on-surface-variant">
-                Paid Immediately
+                Advance Deducted / Paid
               </span>
               <span className="font-headline text-headline-sm text-light-on-secondary-container tabular-nums">
-                {formatPKR(effectivePaid)}
+                {formatPKR(advanceAdjusted + effectivePaid)}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
               <span className="font-label text-label-sm text-light-on-surface-variant">
-                Farmer Balance Remaining
+                {excessAdvanceRemaining > 0
+                  ? 'Excess Advance Still Owed'
+                  : 'Net Payable Balance'}
               </span>
               <span className="font-headline text-headline-sm text-tertiary-40 tabular-nums">
-                {formatPKR(remaining)}
+                {excessAdvanceRemaining > 0
+                  ? `${formatPKR(excessAdvanceRemaining)} Adv.`
+                  : formatPKR(remaining)}
               </span>
             </div>
           </div>
@@ -961,12 +1060,30 @@ export const AaratPurchaseFormPage: React.FC = () => {
                 − {formatPKR(totalDeductions)}
               </dd>
             </div>
+            {advanceAdjusted > 0 && (
+              <div className="flex items-center justify-between gap-4">
+                <dt className="font-body text-body-md text-light-on-surface-variant">
+                  Less: Prior Advances
+                </dt>
+                <dd className="font-headline text-headline-sm text-tertiary-40 tabular-nums">
+                  − {formatPKR(advanceAdjusted)}
+                </dd>
+              </div>
+            )}
             <div className="pt-3 border-t border-light-outline flex flex-col gap-1">
               <dt className="font-label text-label-md text-light-on-surface-variant">
-                Net Payable to Farmer
+                {excessAdvanceRemaining > 0
+                  ? 'Excess Advance Still Receivable'
+                  : 'Net Payable to Farmer (After Adv.)'}
               </dt>
-              <dd className="font-metric text-metric-lg text-light-primary tabular-nums">
-                {formatPKR(netPayable)}
+              <dd
+                className={`font-metric text-metric-lg tabular-nums ${
+                  excessAdvanceRemaining > 0 ? 'text-tertiary-40' : 'text-light-primary'
+                }`}
+              >
+                {excessAdvanceRemaining > 0
+                  ? `${formatPKR(excessAdvanceRemaining)} Adv.`
+                  : formatPKR(cashPayableCeiling)}
               </dd>
             </div>
             <div className="p-3 rounded bg-secondary-95/50 border border-agriculture-green/30 text-body-sm text-light-on-secondary-container">
@@ -1213,13 +1330,22 @@ export const AaratPurchaseFormPage: React.FC = () => {
               </span>
             </div>
             <div className="flex justify-between pt-2 border-t border-light-outline">
-              <span className="font-label text-light-on-surface">Net Payable:</span>
+              <span className="font-label text-light-on-surface">Net Crop Value:</span>
               <strong className="text-light-primary">{formatPKR(netPayable)}</strong>
             </div>
+            {advanceAdjusted > 0 && (
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">Prior Advances Deducted:</span>
+                <strong className="text-tertiary-40">− {formatPKR(advanceAdjusted)}</strong>
+              </div>
+            )}
             <div className="flex justify-between">
-              <span className="text-light-on-surface-variant">Paid Now / Remaining:</span>
+              <span className="text-light-on-surface-variant">Cash Paid Now / Due After:</span>
               <span>
-                {formatPKR(effectivePaid)} / {formatPKR(remaining)}
+                {formatPKR(effectivePaid)} /{' '}
+                {excessAdvanceRemaining > 0
+                  ? `${formatPKR(excessAdvanceRemaining)} Adv.`
+                  : formatPKR(remaining)}
               </span>
             </div>
           </div>

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
 import { khataService } from '@/services/khataService';
-import { KhataLedgerEntry, PaymentMethod } from '@/types/domain';
+import { FarmerAdvance, KhataLedgerEntry, PageSizeOption, PaymentMethod } from '@/types/domain';
 import { formatPKR, parseDisplayDateToIso, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { paymentSchema } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
@@ -14,6 +14,7 @@ import { EditPaymentModal, EditablePayment } from '@/components/ui/EditPaymentMo
 import { Pagination } from '@/components/ui/Pagination';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { A4FarmerKhataStatement } from '@/components/print/A4FarmerKhataStatement';
+import { FarmerAdvanceModal } from './FarmerAdvanceModal';
 
 const MONTH_MAP: Record<string, string> = {
   Jan: '01',
@@ -62,7 +63,21 @@ export const FarmerKhataDetailPage: React.FC = () => {
     ref: '',
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
+
+  const [advanceModalOpen, setAdvanceModalOpen] = useState(false);
+  const [editingAdvance, setEditingAdvance] = useState<FarmerAdvance | null>(null);
+  const [deleteAdvanceNo, setDeleteAdvanceNo] = useState<string | null>(null);
+  const [deletingAdvance, setDeletingAdvance] = useState(false);
+  const [deleteAdvanceErr, setDeleteAdvanceErr] = useState<string | null>(null);
+
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [recAmt, setRecAmt] = useState('');
+  const [recDate, setRecDate] = useState(() => todayIsoDate());
+  const [recMethod, setRecMethod] = useState<PaymentMethod>('Cash');
+  const [recRef, setRecRef] = useState('');
+  const [recNotes, setRecNotes] = useState('');
+  const [recErr, setRecErr] = useState<string | null>(null);
 
   const [payOpen, setPayOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
@@ -86,15 +101,56 @@ export const FarmerKhataDetailPage: React.FC = () => {
     queryFn: () => aaratService.getFarmer(code),
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [code, refSearch, appliedFilters]);
+
+  const { data: ledgerPage } = useQuery({
+    queryKey: [
+      'khata-entries',
+      'farmer',
+      'paginated',
+      code,
+      page,
+      pageSize,
+      refSearch,
+      appliedFilters,
+    ],
+    queryFn: () =>
+      aaratService.listFarmerLedgerPaginated(code, {
+        page,
+        limit: pageSize,
+        from: appliedFilters.from,
+        to: appliedFilters.to,
+        type: appliedFilters.type,
+        search: refSearch || appliedFilters.ref,
+      }),
+    placeholderData: keepPreviousData,
+  });
+
   const { data: entries = [] } = useQuery({
     queryKey: ['khata-entries', 'farmer', code],
     queryFn: () => khataService.listLedgerEntries('farmer', code),
+    enabled: printOpen,
+  });
+
+  const { data: advances = [] } = useQuery({
+    queryKey: ['farmer-advances', code],
+    queryFn: () => aaratService.listFarmerAdvances(code),
   });
 
   const { data: allAaratPurchases = [] } = useQuery({
     queryKey: ['aarat-purchases'],
     queryFn: () => aaratService.listPurchases(),
   });
+
+  const advancesByNo = useMemo(() => {
+    const map = new Map<string, FarmerAdvance>();
+    for (const a of advances) {
+      map.set(a.advanceNo, a);
+    }
+    return map;
+  }, [advances]);
 
   const unpaidPurchases = useMemo(() => {
     if (!farmer) return [];
@@ -103,15 +159,18 @@ export const FarmerKhataDetailPage: React.FC = () => {
         if (p.farmerCode !== farmer.code || p.status !== 'Posted') return false;
         const dedTotal = p.deductions.reduce((s, d) => s + roundPKR(d.amount), 0);
         const net = Math.max(0, roundPKR(p.grossAmount) - dedTotal);
-        return net - roundPKR(p.paidAmount) > 0;
+        const advAdj = roundPKR(p.advanceAdjusted ?? 0);
+        return Math.max(0, net - advAdj - roundPKR(p.paidAmount)) > 0;
       })
       .map((p) => {
         const dedTotal = p.deductions.reduce((s, d) => s + roundPKR(d.amount), 0);
         const net = Math.max(0, roundPKR(p.grossAmount) - dedTotal);
+        const advAdj = roundPKR(p.advanceAdjusted ?? 0);
         return {
           ...p,
           netPayable: net,
-          remaining: Math.max(0, net - roundPKR(p.paidAmount)),
+          advanceAdjusted: advAdj,
+          remaining: Math.max(0, net - advAdj - roundPKR(p.paidAmount)),
         };
       });
   }, [allAaratPurchases, farmer]);
@@ -120,10 +179,12 @@ export const FarmerKhataDetailPage: React.FC = () => {
     () => unpaidPurchases.reduce((s, p) => s + p.remaining, 0),
     [unpaidPurchases],
   );
-  const unbilledOpening = farmer ? Math.max(0, farmer.currentPayable - totalUnpaidPurchaseBills) : 0;
+  const unbilledOpening = farmer
+    ? Math.max(0, farmer.currentPayable - totalUnpaidPurchaseBills)
+    : 0;
 
   useEffect(() => {
-    if (openPayOnMount && farmer) {
+    if (openPayOnMount && farmer && farmer.currentPayable > 0) {
       setPayAmt(String(unbilledOpening > 0 ? unbilledOpening : 0));
       setPayOpen(true);
     }
@@ -150,8 +211,11 @@ export const FarmerKhataDetailPage: React.FC = () => {
       const okType =
         ty === 'all' ||
         (ty === 'Aarat Purchase' && e.reference.startsWith('ARP')) ||
-        (ty === 'Payment' && e.debit > 0) ||
-        (ty === 'Opening' && e.reference.startsWith('OPEN'));
+        (ty === 'Cash Advance' && e.type === 'Cash Advance') ||
+        (ty === 'Items Advance' && e.type === 'Items Advance') ||
+        (ty === 'Cash Recovery' && e.type === 'Cash Recovery') ||
+        (ty === 'Payment' && (e.type === 'Payment' || e.reference.startsWith('PAY-'))) ||
+        (ty === 'Opening' && e.type === 'Opening');
       const okQ =
         !q ||
         e.reference.toLowerCase().includes(q) ||
@@ -160,38 +224,36 @@ export const FarmerKhataDetailPage: React.FC = () => {
     });
   }, [entries, refSearch, appliedFilters]);
 
-  const pagedEntries = filteredEntries.slice((page - 1) * pageSize, page * pageSize);
+  const pagedEntries = ledgerPage?.items ?? [];
+  const totalLedgerEntries = ledgerPage?.total ?? 0;
 
   if (!farmer) {
     return (
       <div className="bg-light-surface border border-light-outline rounded-md p-8 text-center">
         <p className="font-headline text-headline-md">Farmer not found.</p>
         <Link to="/aarat/farmers" className="mt-3 inline-block text-light-primary hover:underline">
-          Back to Farmers Khata
+          Back to Farmers
         </Link>
       </div>
     );
   }
 
-  const netPurchases = entries
-    .filter((e) => e.reference.startsWith('ARP'))
-    .reduce((s, e) => s + e.credit, 0);
-  const totalPayments = entries.reduce((s, e) => s + e.debit, 0);
-  const sumDebit = filteredEntries.reduce((s, e) => s + e.debit, 0);
-  const sumCredit = filteredEntries.reduce((s, e) => s + e.credit, 0);
-  const closingBalance =
-    filteredEntries.length > 0
-      ? filteredEntries[filteredEntries.length - 1].runningBalance
-      : farmer.currentPayable;
+  const cashAdvanced = farmer.totalCashAdvanced ?? 0;
+  const itemsAdvanced = farmer.totalItemsAdvanced ?? 0;
+  const cropProceeds = ledgerPage?.summary?.cropProceeds ?? 0;
+  const sumDebit = ledgerPage?.summary?.sumDebit ?? 0;
+  const sumCredit = ledgerPage?.summary?.sumCredit ?? 0;
+  const closingBalance = ledgerPage?.summary?.closingBalance ?? farmer.currentPayable;
 
   const parsedPayNum = Math.max(0, Number(payAmt) || 0);
   const remAfterPay = Math.max(0, unbilledOpening - parsedPayNum);
+  const advanceReceivable = farmer.currentPayable < 0 ? Math.abs(farmer.currentPayable) : 0;
 
   const handleMakePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setPayErr(null);
     if (unbilledOpening <= 0) {
-      setPayErr('All farmer bills must be paid directly in the Aarat Purchases module.');
+      setPayErr('All farmer crop bills must be paid directly in Crop Arrivals (Aarat Purchases).');
       return;
     }
     const parsed = paymentSchema(unbilledOpening).safeParse({
@@ -215,11 +277,51 @@ export const FarmerKhataDetailPage: React.FC = () => {
       setPayOpen(false);
       setPayAmt('');
       setPayRef('');
-      showToast(`Settled ${formatPKR(parsed.data.amount)} of ${farmer.name}'s opening balance!`, 'success');
+      showToast(
+        `Settled ${formatPKR(parsed.data.amount)} of ${farmer.name}'s opening balance!`,
+        'success',
+      );
     } catch (err) {
       setPayErr(err instanceof Error ? err.message : 'Unable to record opening balance settlement');
     }
   };
+
+  const handleCashRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecErr(null);
+    const parsed = paymentSchema(advanceReceivable).safeParse({
+      amount: recAmt,
+      date: recDate,
+      method: recMethod,
+      reference: recRef,
+      notes: recNotes,
+    });
+    if (!parsed.success) {
+      setRecErr(parsed.error.issues[0]?.message || 'Invalid recovery amount');
+      return;
+    }
+    try {
+      await aaratService.recordFarmerRecovery(farmer.code, {
+        amount: parsed.data.amount,
+        date: parsed.data.date,
+        method: parsed.data.method,
+        reference: parsed.data.reference,
+        notes: parsed.data.notes,
+      });
+      await queryClient.invalidateQueries();
+      setRecoveryOpen(false);
+      setRecAmt('');
+      setRecRef('');
+      setRecNotes('');
+      showToast(`Recovered ${formatPKR(parsed.data.amount)} advance from ${farmer.name}`, 'success');
+    } catch (err) {
+      setRecErr(err instanceof Error ? err.message : 'Unable to record advance recovery');
+    }
+  };
+
+  const selectedAdvanceDetail = selectedTx?.reference.startsWith('FAV-')
+    ? advancesByNo.get(selectedTx.reference)
+    : undefined;
 
   return (
     <>
@@ -230,12 +332,60 @@ export const FarmerKhataDetailPage: React.FC = () => {
           className="inline-flex items-center gap-1.5 font-label text-label-lg text-light-on-surface-variant hover:text-light-primary"
         >
           <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-          <span>Back to Farmers Khata</span>
+          <span>Back to Farmers</span>
         </Link>
         <span className="font-body text-body-sm text-light-on-surface-variant">
-          Aarat Trading · Farmer Account Ledger
+          Aarat Trading · Farmer Cash, Agri-Input Advances &amp; Crop Ledger
         </span>
       </div>
+
+      {/* Standing Comparison Alert Banner */}
+      {farmer.currentPayable < 0 ? (
+        <div className="px-4 py-3.5 rounded-md bg-tertiary-95 border border-harvest-amber/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="material-symbols-outlined text-[22px] text-tertiary-40">
+              warning_amber
+            </span>
+            <div className="flex flex-col">
+              <span className="font-headline text-headline-sm text-tertiary-40">
+                Farmer Has Taken {formatPKR(advanceReceivable)} More Than Crop Value
+              </span>
+              <span className="font-body text-body-sm text-light-on-surface">
+                {farmer.name} currently owes <strong>{formatPKR(advanceReceivable)}</strong> in
+                combined cash + agri-input advances. This will automatically deduct when they bring
+                their next harvest crop, or you can record a Cash Recovery.
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setRecAmt(String(advanceReceivable));
+              setRecErr(null);
+              setRecoveryOpen(true);
+            }}
+            className="px-3.5 py-2 rounded bg-light-surface border border-harvest-amber text-tertiary-40 hover:bg-tertiary-90/40 font-label text-label-md whitespace-nowrap cursor-pointer"
+          >
+            Record Cash Recovery
+          </button>
+        </div>
+      ) : farmer.currentPayable > 0 ? (
+        <div className="px-4 py-3.5 rounded-md bg-secondary-95 border border-agriculture-green/40 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="material-symbols-outlined text-[22px] text-agriculture-green">
+              check_circle
+            </span>
+            <div className="flex flex-col">
+              <span className="font-headline text-headline-sm text-light-on-secondary-container">
+                Crop Exceeded Advances — Net Payable to Farmer: {formatPKR(farmer.currentPayable)}
+              </span>
+              <span className="font-body text-body-sm text-light-on-surface">
+                {farmer.name}&apos;s delivered crop value exceeds all cash and input advances taken.
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Farmer Account Header Card */}
       <section
@@ -257,8 +407,16 @@ export const FarmerKhataDetailPage: React.FC = () => {
                   <span>{farmer.status}</span>
                 </span>
               </div>
-              <p className="font-body text-body-md text-light-on-surface-variant">
-                Farmer Account Statement — Aarat Purchases, Deductions &amp; Settlements
+              <p className="font-label text-label-md text-light-on-surface flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-light-primary">
+                  location_on
+                </span>
+                <span>
+                  {[farmer.village, farmer.tehsil].filter(Boolean).join(', ') || 'No village specified'}
+                </span>
+              </p>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Arhat Farmer Khata — Cash Advances, Store Agri-Inputs &amp; Harvest Crop Settlements
               </p>
             </div>
           </div>
@@ -267,20 +425,44 @@ export const FarmerKhataDetailPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setPayAmt(String(unbilledOpening));
-                setPayErr(null);
-                setPayOpen(true);
+                setEditingAdvance(null);
+                setAdvanceModalOpen(true);
               }}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 whitespace-nowrap transition-colors duration-state-change cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[18px]">payments</span>
-              <span className="font-label text-label-lg">Make Payment</span>
+              <span className="material-symbols-outlined text-[18px]">outbound</span>
+              <span className="font-label text-label-lg">Give Advance (Cash / Items)</span>
             </button>
+
+            <Link
+              to={`/aarat/purchases/new?farmer=${farmer.code}`}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-secondary-95 border border-agriculture-green/40 text-light-on-secondary-container hover:bg-secondary-90 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[18px]">scale</span>
+              <span className="font-label text-label-lg">Receive Crop</span>
+            </Link>
+
+            {farmer.currentPayable > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPayAmt(String(unbilledOpening));
+                  setPayErr(null);
+                  setPayOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant whitespace-nowrap cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px] text-light-primary">
+                  payments
+                </span>
+                <span className="font-label text-label-lg">Pay Balance</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => setPrintOpen(true)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface hover:bg-light-surface-variant whitespace-nowrap cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant">
                 print
@@ -301,29 +483,20 @@ export const FarmerKhataDetailPage: React.FC = () => {
                 </span>
               </button>
               {moreOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-52 bg-light-surface border border-light-outline rounded-md shadow-md z-30 py-1">
+                <div className="absolute right-0 top-full mt-1.5 w-56 bg-light-surface border border-light-outline rounded-md shadow-md z-30 py-1">
                   <Link
                     to={`/aarat/farmers/${farmer.code}/edit`}
                     className="w-full px-4 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2"
                   >
                     <span className="material-symbols-outlined text-[16px]">edit</span>
-                    <span>Edit Farmer</span>
+                    <span>Edit Farmer Profile</span>
                   </Link>
                   <Link
                     to="/aarat/purchases"
                     className="w-full px-4 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2"
                   >
                     <span className="material-symbols-outlined text-[16px]">scale</span>
-                    <span>View Aarat Purchases</span>
-                  </Link>
-                  <Link
-                    to="/aarat/purchases/new"
-                    className="w-full px-4 py-2 text-left font-body text-body-sm text-light-on-surface hover:bg-light-surface-variant flex items-center gap-2"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-light-primary">
-                      add
-                    </span>
-                    <span>New Aarat Purchase</span>
+                    <span>View Crop Arrivals</span>
                   </Link>
                   <div className="my-1 border-t border-light-outline" />
                   <button
@@ -370,9 +543,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
             </span>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-label text-label-sm text-light-on-surface-variant">
-              CNIC
-            </span>
+            <span className="font-label text-label-sm text-light-on-surface-variant">CNIC</span>
             <span className="font-body text-body-md text-light-on-surface tabular-nums">
               {farmer.cnic || '—'}
             </span>
@@ -393,7 +564,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
           </div>
           <div className="flex flex-col gap-0.5">
             <span className="font-label text-label-sm text-light-on-surface-variant">
-              Last Purchase
+              Last Activity
             </span>
             <span className="font-body text-body-md text-light-on-surface tabular-nums">
               {farmer.lastPurchase}
@@ -416,73 +587,105 @@ export const FarmerKhataDetailPage: React.FC = () => {
         <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Opening Balance
+              Cash Given (Advances)
             </span>
             <div className="w-8 h-8 rounded bg-primary-95 text-light-on-primary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]">account_balance</span>
-            </div>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-light-on-surface tabular-nums">
-              {formatPKR(farmer.openingBalance)}
-            </span>
-            <span className="font-body text-body-sm text-light-on-surface-variant">
-              Initial brought-forward balance
-            </span>
-          </div>
-        </article>
-
-        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Net Aarat Purchases
-            </span>
-            <div className="w-8 h-8 rounded bg-primary-95 text-light-on-primary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]">scale</span>
-            </div>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-light-on-surface tabular-nums">
-              {formatPKR(netPurchases)}
-            </span>
-            <span className="font-body text-body-sm text-light-on-surface-variant">
-              After itemized deductions
-            </span>
-          </div>
-        </article>
-
-        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Total Payments
-            </span>
-            <div className="w-8 h-8 rounded bg-secondary-95 text-light-on-secondary-container flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">payments</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-light-on-secondary-container tabular-nums">
-              {formatPKR(totalPayments)}
+            <span className="font-metric text-metric-lg text-light-on-surface tabular-nums">
+              {formatPKR(cashAdvanced)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Settlements paid to farmer
+              Money given pre-harvest
             </span>
           </div>
         </article>
 
-        <article className="h-full bg-light-surface border border-harvest-amber/60 rounded-md p-4 flex flex-col justify-between gap-2">
+        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-md text-light-on-surface">Current Payable</span>
-            <div className="w-8 h-8 rounded bg-tertiary-95 text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Seed / Fert / Pest Items
+            </span>
+            <div className="w-8 h-8 rounded bg-primary-95 text-light-on-primary-container flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">inventory_2</span>
+            </div>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="font-metric text-metric-lg text-light-on-surface tabular-nums">
+              {formatPKR(itemsAdvanced)}
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface-variant">
+              Store Sales &amp; agri-inputs taken
+            </span>
+          </div>
+        </article>
+
+        <article className="h-full bg-light-surface border border-light-outline rounded-md p-4 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Crop Delivered (Proceeds)
+            </span>
+            <div className="w-8 h-8 rounded bg-secondary-95 text-light-on-secondary-container flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">scale</span>
+            </div>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="font-metric text-metric-lg text-light-on-secondary-container tabular-nums">
+              {formatPKR(cropProceeds)}
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface-variant">
+              Net harvested crop value (after deductions)
+            </span>
+          </div>
+        </article>
+
+        <article
+          className={`h-full bg-light-surface border rounded-md p-4 flex flex-col justify-between gap-2 ${
+            farmer.currentPayable < 0
+              ? 'border-agriculture-green/60'
+              : farmer.currentPayable > 0
+                ? 'border-error/50'
+                : 'border-light-outline'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-light-on-surface">
+              {farmer.currentPayable < 0 ? 'Advance Receivable' : 'Net Payable to Farmer'}
+            </span>
+            <div
+              className={`w-8 h-8 rounded flex items-center justify-center shrink-0 ${
+                farmer.currentPayable < 0
+                  ? 'bg-secondary-95 text-agriculture-green'
+                  : farmer.currentPayable > 0
+                    ? 'bg-error-95 text-error-30'
+                    : 'bg-light-surface-variant text-light-on-surface-variant'
+              }`}
+            >
               <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="font-metric text-metric-lg text-tertiary-40 tabular-nums">
-              {formatPKR(farmer.currentPayable)}
+            <span
+              className={`font-metric text-metric-lg tabular-nums ${
+                farmer.currentPayable < 0
+                  ? 'text-agriculture-green'
+                  : farmer.currentPayable > 0
+                    ? 'text-error-30'
+                    : 'text-light-on-surface'
+              }`}
+            >
+              {farmer.currentPayable < 0
+                ? formatPKR(Math.abs(farmer.currentPayable))
+                : formatPKR(farmer.currentPayable)}
             </span>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Amount still owed to farmer
+              {farmer.currentPayable < 0
+                ? 'Farmer took MORE (owes you)'
+                : farmer.currentPayable > 0
+                  ? 'Farmer took LESS (you owe)'
+                  : 'Account completely settled'}
             </span>
           </div>
         </article>
@@ -533,8 +736,11 @@ export const FarmerKhataDetailPage: React.FC = () => {
               className="px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
             >
               <option value="all">All Transactions</option>
-              <option value="Aarat Purchase">Aarat Purchases</option>
-              <option value="Payment">Payments</option>
+              <option value="Cash Advance">Cash Advances</option>
+              <option value="Items Advance">Sales &amp; Input Items Taken</option>
+              <option value="Aarat Purchase">Crop Arrivals (Harvest)</option>
+              <option value="Payment">Counter Payouts</option>
+              <option value="Cash Recovery">Cash Recoveries</option>
               <option value="Opening">Opening Balance</option>
             </select>
 
@@ -553,7 +759,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
                   setRefSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search ARP- or PAY- ref..."
+                placeholder="Search FAV-, ARP-, PAY- ref..."
                 className="w-full pl-8 pr-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
               />
             </div>
@@ -597,12 +803,12 @@ export const FarmerKhataDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-light-outline">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline">
           <span className="font-label text-label-md text-light-on-surface-variant">
             Statement Period: {fromDate || 'All'} – {toDate || 'Present'}
           </span>
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            Credit (+) increases farmer payable · Debit (−) reduces payable
+            Debit (−) = Cash &amp; Items taken by farmer · Credit (+) = Crop value delivered (− Adv. balance = farmer owes)
           </span>
         </div>
       </section>
@@ -623,10 +829,10 @@ export const FarmerKhataDetailPage: React.FC = () => {
                   Reference
                 </th>
                 <th className="px-3 py-3.5 font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-                  Description
+                  Type
                 </th>
-                <th className="px-3 py-3.5 text-right font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-                  Deductions
+                <th className="px-3 py-3.5 font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
+                  Description
                 </th>
                 <th className="px-3 py-3.5 text-right font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
                   Debit (−)
@@ -635,7 +841,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
                   Credit (+)
                 </th>
                 <th className="px-3 py-3.5 text-right font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-                  Running Balance
+                  Running Standing
                 </th>
                 <th className="pl-3 pr-6 py-3.5 text-right font-label text-label-md text-light-on-surface-variant whitespace-nowrap no-print">
                   Actions
@@ -666,22 +872,39 @@ export const FarmerKhataDetailPage: React.FC = () => {
                         >
                           {e.reference}
                         </Link>
+                      ) : e.reference.startsWith('INV-') || e.reference.startsWith('AAR-') ? (
+                        <Link
+                          to={`/sales/${e.reference}`}
+                          className="font-label text-label-lg text-light-primary hover:underline tabular-nums"
+                        >
+                          {e.reference}
+                        </Link>
                       ) : (
                         <span className="font-label text-label-lg text-light-on-surface tabular-nums">
                           {e.reference}
                         </span>
                       )}
                     </td>
+                    <td className="px-3 py-3.5 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-label text-label-sm ${
+                          e.type === 'Purchase'
+                            ? 'bg-secondary-95 text-light-on-secondary-container'
+                            : e.type === 'Cash Advance' || e.type === 'Items Advance'
+                              ? 'bg-tertiary-95 text-light-on-tertiary-container'
+                              : 'bg-primary-95 text-light-on-primary-container'
+                        }`}
+                      >
+                        {e.type || 'Entry'}
+                      </span>
+                    </td>
                     <td className="px-3 py-3.5 font-body text-body-md text-light-on-surface">
                       {e.description}
-                    </td>
-                    <td className="px-3 py-3.5 text-right font-body text-body-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
-                      {e.deductions ? formatPKR(e.deductions) : '—'}
                     </td>
                     <td
                       className={`px-3 py-3.5 text-right font-body text-body-md tabular-nums whitespace-nowrap ${
                         e.debit > 0
-                          ? 'text-light-on-secondary-container font-medium'
+                          ? 'text-error-30 font-medium'
                           : 'text-light-on-surface-variant'
                       }`}
                     >
@@ -689,13 +912,25 @@ export const FarmerKhataDetailPage: React.FC = () => {
                     </td>
                     <td
                       className={`px-3 py-3.5 text-right font-body text-body-md tabular-nums whitespace-nowrap ${
-                        e.credit > 0 ? 'text-tertiary-40 font-medium' : 'text-light-on-surface-variant'
+                        e.credit > 0
+                          ? 'text-light-on-secondary-container font-medium'
+                          : 'text-light-on-surface-variant'
                       }`}
                     >
                       {e.credit > 0 ? formatPKR(e.credit) : '—'}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-light-on-surface tabular-nums whitespace-nowrap">
-                      {formatPKR(e.runningBalance)}
+                    <td
+                      className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
+                        e.runningBalance < 0
+                          ? 'text-agriculture-green'
+                          : e.runningBalance > 0
+                            ? 'text-error-30'
+                            : 'text-light-on-surface'
+                      }`}
+                    >
+                      {e.runningBalance < 0
+                        ? `${formatPKR(Math.abs(e.runningBalance))} Adv.`
+                        : formatPKR(e.runningBalance)}
                     </td>
                     <td className="pl-3 pr-6 py-3.5 text-right whitespace-nowrap no-print">
                       {e.reference.startsWith('ARP-') ? (
@@ -704,7 +939,15 @@ export const FarmerKhataDetailPage: React.FC = () => {
                           onClick={() => navigate(`/aarat/purchases/${e.reference}`)}
                           className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
                         >
-                          View Purchase
+                          View Crop Slip
+                        </button>
+                      ) : e.reference.startsWith('INV-') || e.reference.startsWith('AAR-') ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/sales/${e.reference}`)}
+                          className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
+                        >
+                          View Sale
                         </button>
                       ) : (
                         <button
@@ -728,14 +971,24 @@ export const FarmerKhataDetailPage: React.FC = () => {
                 >
                   Statement Totals
                 </td>
-                <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-light-on-secondary-container tabular-nums whitespace-nowrap">
+                <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-error-30 tabular-nums whitespace-nowrap">
                   {formatPKR(sumDebit)}
                 </td>
-                <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-tertiary-40 tabular-nums whitespace-nowrap">
+                <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-light-on-secondary-container tabular-nums whitespace-nowrap">
                   {formatPKR(sumCredit)}
                 </td>
-                <td className="px-3 py-3.5 text-right font-headline text-headline-sm text-light-on-surface tabular-nums whitespace-nowrap">
-                  {formatPKR(closingBalance)}
+                <td
+                  className={`px-3 py-3.5 text-right font-headline text-headline-sm tabular-nums whitespace-nowrap ${
+                    closingBalance < 0
+                      ? 'text-agriculture-green'
+                      : closingBalance > 0
+                        ? 'text-error-30'
+                        : 'text-light-on-surface'
+                  }`}
+                >
+                  {closingBalance < 0
+                    ? `${formatPKR(Math.abs(closingBalance))} Adv.`
+                    : formatPKR(closingBalance)}
                 </td>
                 <td className="pl-3 pr-6 py-3.5 text-right no-print">
                   <button
@@ -752,7 +1005,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
         </div>
 
         <Pagination
-          totalItems={filteredEntries.length}
+          totalItems={totalLedgerEntries}
           pageSize={pageSize}
           currentPage={page}
           onPageChange={setPage}
@@ -761,7 +1014,145 @@ export const FarmerKhataDetailPage: React.FC = () => {
         />
       </section>
 
-      {/* Make Payment Modal */}
+      {/* Farmer Advance Modal (Cash + Seed/Fert/Pest Store Items) */}
+      <FarmerAdvanceModal
+        open={advanceModalOpen}
+        onClose={() => {
+          setAdvanceModalOpen(false);
+          setEditingAdvance(null);
+        }}
+        farmer={farmer}
+        editingAdvance={editingAdvance}
+      />
+
+      {/* Cash Recovery Modal */}
+      <Modal
+        open={recoveryOpen}
+        onClose={() => setRecoveryOpen(false)}
+        title={`Record Advance Cash Recovery — ${farmer.name}`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCashRecovery} className="flex flex-col gap-4">
+          <div className="px-3.5 py-2.5 rounded bg-tertiary-95 border border-harvest-amber/40 font-body text-body-sm text-light-on-surface">
+            Farmer currently owes <strong>{formatPKR(advanceReceivable)}</strong> in advance balance.
+          </div>
+
+          {recErr && (
+            <div className="px-3 py-2 rounded bg-error-95 text-error-30 font-body text-body-sm">
+              {recErr}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="rec-date"
+                className="block font-label text-label-md text-light-on-surface mb-1"
+              >
+                Date
+              </label>
+              <input
+                id="rec-date"
+                type="date"
+                value={recDate}
+                onChange={(e) => setRecDate(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="rec-amt"
+                className="block font-label text-label-md text-light-on-surface mb-1"
+              >
+                Amount Recovered (PKR)
+              </label>
+              <input
+                id="rec-amt"
+                type="number"
+                min={1}
+                max={advanceReceivable}
+                value={recAmt}
+                onChange={(e) => setRecAmt(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="rec-method"
+                className="block font-label text-label-md text-light-on-surface mb-1"
+              >
+                Method
+              </label>
+              <select
+                id="rec-method"
+                value={recMethod}
+                onChange={(e) => setRecMethod(e.target.value as PaymentMethod)}
+                className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
+              >
+                <option value="Cash">Cash</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Easypaisa">Easypaisa</option>
+                <option value="JazzCash">JazzCash</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="rec-ref"
+                className="block font-label text-label-md text-light-on-surface mb-1"
+              >
+                Reference (Optional)
+              </label>
+              <input
+                id="rec-ref"
+                type="text"
+                value={recRef}
+                onChange={(e) => setRecRef(e.target.value)}
+                placeholder="Receipt ref..."
+                className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="rec-notes"
+              className="block font-label text-label-md text-light-on-surface mb-1"
+            >
+              Notes (Optional)
+            </label>
+            <input
+              id="rec-notes"
+              type="text"
+              value={recNotes}
+              onChange={(e) => setRecNotes(e.target.value)}
+              placeholder="Reason or note..."
+              className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRecoveryOpen(false)}
+              className="px-4 py-2 rounded bg-light-surface border border-light-outline font-label text-label-lg cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-lg cursor-pointer"
+            >
+              Confirm Recovery
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Farmer Bills & Opening Balance Payment Modal */}
       <Modal
         open={payOpen}
@@ -771,14 +1162,14 @@ export const FarmerKhataDetailPage: React.FC = () => {
       >
         <div className="flex flex-col gap-5">
           <div className="px-4 py-3 rounded bg-primary-99 border border-light-primary/25 text-light-on-primary-container font-body text-body-sm">
-            Farmer payments for commodity purchases must be recorded in the{' '}
-            <strong>Aarat Purchases</strong> module so each purchase invoice updates automatically.
+            Crop arrival bills must be paid in <strong>Crop Arrivals (Aarat Purchases)</strong> so
+            each crop slip updates automatically.
           </div>
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <h3 className="font-label text-label-lg text-light-on-surface">
-                Unpaid Aarat Purchases ({unpaidPurchases.length})
+                Unpaid Crop Arrivals ({unpaidPurchases.length})
               </h3>
               <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                 Total Bills Due: {formatPKR(totalUnpaidPurchaseBills)}
@@ -786,7 +1177,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
             </div>
             {unpaidPurchases.length === 0 ? (
               <div className="p-3.5 rounded bg-light-surface-variant border border-light-outline font-body text-body-sm text-light-on-surface-variant">
-                No unpaid Aarat purchases found for {farmer.name}.
+                No unpaid crop arrival bills found for {farmer.name}.
               </div>
             ) : (
               <div className="max-h-56 overflow-y-auto divide-y divide-light-outline border border-light-outline rounded">
@@ -800,7 +1191,11 @@ export const FarmerKhataDetailPage: React.FC = () => {
                         {p.id} · {p.commodityName}
                       </span>
                       <span className="font-body text-body-sm text-light-on-surface-variant">
-                        {p.date} · Net {formatPKR(p.netPayable)} · Paid {formatPKR(p.paidAmount)}
+                        {p.date} · Net {formatPKR(p.netPayable)}
+                        {p.advanceAdjusted > 0
+                          ? ` · Adv. Settled ${formatPKR(p.advanceAdjusted)}`
+                          : ''}{' '}
+                        · Paid {formatPKR(p.paidAmount)}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
@@ -815,7 +1210,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
                         }}
                         className="px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-primary-teal/90 font-label text-label-md cursor-pointer whitespace-nowrap"
                       >
-                        Pay Purchase →
+                        Pay Crop Slip →
                       </button>
                     </div>
                   </div>
@@ -825,7 +1220,10 @@ export const FarmerKhataDetailPage: React.FC = () => {
           </div>
 
           {unbilledOpening > 0 ? (
-            <form onSubmit={handleMakePayment} className="pt-4 border-t border-light-outline flex flex-col gap-4">
+            <form
+              onSubmit={handleMakePayment}
+              className="pt-4 border-t border-light-outline flex flex-col gap-4"
+            >
               <div className="flex items-center justify-between">
                 <h3 className="font-label text-label-lg text-light-on-surface">
                   Settle Brought-Forward Opening Balance
@@ -973,15 +1371,15 @@ export const FarmerKhataDetailPage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* Transaction Details Modal */}
+      {/* Transaction Details Modal (Supports FAV- Advances with item lists + PAY- Payments) */}
       <Modal
         open={Boolean(selectedTx)}
         onClose={() => setSelectedTx(null)}
         title="Ledger Entry Details"
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
       >
         {selectedTx && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3.5">
             <div className="flex justify-between">
               <span className="font-label text-label-md text-light-on-surface-variant">
                 Reference
@@ -992,19 +1390,75 @@ export const FarmerKhataDetailPage: React.FC = () => {
               <span className="font-label text-label-md text-light-on-surface-variant">Date</span>
               <span className="font-body text-body-md">{selectedTx.date}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-4">
               <span className="font-label text-label-md text-light-on-surface-variant">
                 Description
               </span>
-              <span className="font-body text-body-md">{selectedTx.description}</span>
+              <span className="font-body text-body-md text-right">{selectedTx.description}</span>
             </div>
+
+            {selectedAdvanceDetail && selectedAdvanceDetail.items.length > 0 && (
+              <div className="p-3 rounded bg-light-surface-variant border border-light-outline flex flex-col gap-2">
+                <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
+                  Issued Agri-Input Items ({selectedAdvanceDetail.items.length})
+                </span>
+                <div className="divide-y divide-light-outline">
+                  {selectedAdvanceDetail.items.map((it) => (
+                    <div key={it.id} className="py-1.5 flex items-center justify-between gap-2 text-body-sm">
+                      <div>
+                        <span className="font-label text-light-on-surface">{it.itemName}</span>
+                        <span className="block text-[11px] text-light-on-surface-variant">
+                          {it.qty} {it.unit} × {formatPKR(it.unitRate)}
+                          {it.source === 'store' ? ` · Store (${it.productCode})` : ' · Custom'}
+                        </span>
+                      </div>
+                      <span className="font-headline text-label-md tabular-nums">
+                        {formatPKR(it.lineTotal)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-between pt-2 border-t border-light-outline">
               <span className="font-label text-label-md text-light-on-surface-variant">Amount</span>
-              <span className="font-headline text-headline-md text-light-on-secondary-container tabular-nums">
+              <span className="font-headline text-headline-md text-light-on-surface tabular-nums">
                 {formatPKR(selectedTx.debit || selectedTx.credit)}
               </span>
             </div>
+
             <div className="pt-3 flex flex-wrap items-center justify-end gap-2">
+              {selectedAdvanceDetail && (
+                <>
+                  {selectedAdvanceDetail.advanceType !== 'Cash Recovery' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTx(null);
+                        setEditingAdvance(selectedAdvanceDetail);
+                        setAdvanceModalOpen(true);
+                      }}
+                      className="px-4 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-lg hover:bg-light-surface-variant cursor-pointer"
+                    >
+                      Edit Advance
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const advNo = selectedAdvanceDetail.advanceNo;
+                      setSelectedTx(null);
+                      setDeleteAdvanceErr(null);
+                      setDeleteAdvanceNo(advNo);
+                    }}
+                    className="px-4 py-2 rounded bg-light-surface border border-light-outline text-error-30 font-label text-label-lg hover:bg-error-95 cursor-pointer"
+                  >
+                    Delete Entry
+                  </button>
+                </>
+              )}
+
               {(selectedTx.type === 'Payment' || selectedTx.reference.startsWith('PAY-')) && (
                 <>
                   <button
@@ -1068,6 +1522,33 @@ export const FarmerKhataDetailPage: React.FC = () => {
       </PrintPreviewModal>
 
       <ConfirmDeleteModal
+        open={Boolean(deleteAdvanceNo)}
+        onClose={() => {
+          setDeleteAdvanceNo(null);
+          setDeleteAdvanceErr(null);
+        }}
+        onConfirm={async () => {
+          if (!deleteAdvanceNo) return;
+          setDeletingAdvance(true);
+          setDeleteAdvanceErr(null);
+          try {
+            await aaratService.deleteFarmerAdvance(deleteAdvanceNo);
+            await queryClient.invalidateQueries();
+            setDeleteAdvanceNo(null);
+            showToast('Deleted farmer advance & restored any Store stock issued', 'success');
+          } catch (err) {
+            setDeleteAdvanceErr(err instanceof Error ? err.message : 'Unable to delete entry');
+          } finally {
+            setDeletingAdvance(false);
+          }
+        }}
+        loading={deletingAdvance}
+        error={deleteAdvanceErr}
+        title={`Delete Advance Entry ${deleteAdvanceNo ?? ''}`}
+        description="Deleting this entry reverses its amount from the farmer Khata and automatically restores any Store Seed/Fertilizer/Pesticide stock that was issued."
+      />
+
+      <ConfirmDeleteModal
         open={deleteFarmerOpen}
         onClose={() => {
           setDeleteFarmerOpen(false);
@@ -1094,8 +1575,8 @@ export const FarmerKhataDetailPage: React.FC = () => {
         description={
           <>
             Permanently delete <strong>{farmer.name}</strong> ({farmer.code})? Farmers with existing
-            Aarat purchases or payment records cannot be deleted until those transactions are
-            removed.
+            crop purchases, advances, or payment records cannot be deleted until those transactions
+            are removed.
           </>
         }
       />
@@ -1137,7 +1618,7 @@ export const FarmerKhataDetailPage: React.FC = () => {
         loading={deletingPayment}
         error={deletePaymentErr}
         title={`Delete Farmer Payment ${deletePaymentRef ?? ''}`}
-        description="Deleting this payment will reverse its deduction from the farmer Khata balance and any linked Aarat purchase."
+        description="Deleting this payment will reverse its deduction from the farmer Khata balance and any linked crop arrival."
       />
     </>
   );

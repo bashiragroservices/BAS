@@ -47,6 +47,13 @@
     overflow-x: hidden;
     padding: 12px 10px;
     gap: 12px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  #app-sidebar > nav::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
   }
   #app-sidebar > nav a {
     padding-top: 7px;

@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { stockService } from '@/services/stockService';
-import { StockMovement } from '@/types/domain';
+import { PageSizeOption, StockMovement } from '@/types/domain';
 import { formatPKR, parseDisplayDateToIso, todayIsoDate } from '@/lib/formatters';
 import { stockAdjustmentSchema } from '@/lib/validators';
 import { downloadCsv } from '@/lib/csvExport';
@@ -39,6 +39,7 @@ export const ProductStockDetailPage: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
 
   // Adjustment modal fields
   const [adjQty, setAdjQty] = useState('1');
@@ -50,6 +51,35 @@ export const ProductStockDetailPage: React.FC = () => {
     queryKey: ['product', code],
     queryFn: () => (code ? stockService.getProductByCode(code) : Promise.resolve(undefined)),
     enabled: Boolean(code),
+  });
+
+  useEffect(() => {
+    setPage(1);
+  }, [code, refSearch, typeFilter, dateFilter, periodFilter]);
+
+  const { data: movementsPage } = useQuery({
+    queryKey: [
+      'stock-movements',
+      'paginated',
+      code,
+      page,
+      pageSize,
+      refSearch,
+      typeFilter,
+      dateFilter,
+      periodFilter,
+    ],
+    queryFn: () =>
+      stockService.listMovementsPaginated(code!, {
+        page,
+        limit: pageSize,
+        search: refSearch,
+        type: typeFilter,
+        date: dateFilter,
+        period: periodFilter,
+      }),
+    enabled: Boolean(code),
+    placeholderData: keepPreviousData,
   });
 
   const { data: movements = [] } = useQuery({
@@ -71,51 +101,13 @@ export const ProductStockDetailPage: React.FC = () => {
     return () => document.removeEventListener('click', onOut);
   }, [moreOpen]);
 
-  const availableMonths = useMemo(() => {
-    const months = new Set<string>();
-    movements.forEach((m) => {
-      const parts = m.date.trim().split(/\s+/);
-      if (parts.length === 3) months.add(`${parts[1]} ${parts[2]}`);
-    });
-    return Array.from(months);
-  }, [movements]);
-
-  const currentMonthLabel = useMemo(
-    () =>
-      new Date().toLocaleDateString('en-GB', {
-        month: 'short',
-        year: 'numeric',
-      }),
-    [],
-  );
-
-  const filteredMovements = useMemo(() => {
-    const q = refSearch.trim().toLowerCase();
-    return movements.filter((m) => {
-      const okQ =
-        !q ||
-        m.reference.toLowerCase().includes(q) ||
-        m.partyOrDescription.toLowerCase().includes(q);
-      const okType =
-        typeFilter === 'all' ||
-        (typeFilter === 'Opening Stock'
-          ? m.type === 'Opening'
-          : typeFilter === 'Stock Adjustment'
-            ? m.type === 'Adjustment'
-            : m.type === typeFilter);
-      const okDate =
-        dateFilter === 'all' || m.date.toLowerCase().includes(dateFilter.toLowerCase());
-      const okPeriod =
-        periodFilter === 'all' ||
-        (periodFilter === 'month' &&
-          m.date.toLowerCase().includes(currentMonthLabel.toLowerCase())) ||
-        periodFilter === '30d';
-      return okQ && okType && okDate && okPeriod;
-    });
-  }, [movements, refSearch, typeFilter, dateFilter, periodFilter, currentMonthLabel]);
-
-  const pageSize = 10;
-  const pagedMovements = filteredMovements.slice((page - 1) * pageSize, page * pageSize);
+  const pagedMovements = movementsPage?.items ?? [];
+  const totalMovementsCount = movementsPage?.total ?? 0;
+  const availableMonths = movementsPage?.summary?.months ?? [];
+  const currentMonthLabel = new Date().toLocaleDateString('en-GB', {
+    month: 'short',
+    year: 'numeric',
+  });
 
   if (!product) {
     return (
@@ -128,9 +120,9 @@ export const ProductStockDetailPage: React.FC = () => {
     );
   }
 
-  const totalIn = filteredMovements.reduce((s, m) => s + m.qtyIn, 0);
-  const totalOut = filteredMovements.reduce((s, m) => s + m.qtyOut, 0);
-  const netChange = totalIn - totalOut;
+  const totalIn = movementsPage?.summary?.totalIn ?? 0;
+  const totalOut = movementsPage?.summary?.totalOut ?? 0;
+  const netChange = movementsPage?.summary?.netChange ?? 0;
   const stockValue = product.availableQty * product.purchasePrice;
   const stockLabel =
     product.availableQty <= 0
@@ -722,7 +714,7 @@ export const ProductStockDetailPage: React.FC = () => {
                   </p>
                 </div>
                 <span className="font-label text-label-md text-light-on-surface-variant">
-                  {filteredMovements.length} posted movements
+                  {totalMovementsCount} posted movements
                 </span>
               </div>
 
@@ -760,6 +752,8 @@ export const ProductStockDetailPage: React.FC = () => {
                   <option value="Opening Stock">Opening Stock</option>
                   <option value="Purchase">Purchase</option>
                   <option value="Sale">Sale</option>
+                  <option value="Aarat Advance">Farmer Advance (Seed/Fert/Pest)</option>
+                  <option value="Payroll">Payroll Issue</option>
                   <option value="Stock Adjustment">Stock Adjustment</option>
                   <option value="Reversal">Reversal</option>
                 </select>
@@ -886,6 +880,8 @@ export const ProductStockDetailPage: React.FC = () => {
                             onClick={() => {
                               if (m.type === 'Purchase') navigate(`/purchases/${m.reference}`);
                               else if (m.type === 'Sale') navigate(`/sales/${m.reference}`);
+                              else if (m.type === 'Aarat Advance') navigate('/aarat/farmers');
+                              else if (m.type === 'Payroll') navigate('/payroll');
                               else showToast('Opening stock balance entry', 'info');
                             }}
                             className="px-2.5 py-1 rounded bg-light-surface border border-light-outline text-light-primary hover:bg-primary-99 font-label text-label-md cursor-pointer"
@@ -901,10 +897,11 @@ export const ProductStockDetailPage: React.FC = () => {
             </div>
 
             <Pagination
-              totalItems={filteredMovements.length}
+              totalItems={totalMovementsCount}
               pageSize={pageSize}
               currentPage={page}
               onPageChange={setPage}
+              onPageSizeChange={setPageSize}
               itemLabel="posted movements"
             />
           </article>

@@ -1,19 +1,27 @@
 import React from 'react';
 import { formatNumber } from '@/lib/formatters';
-import { Customer, SaleRecord } from '@/types/domain';
+import { Customer, Farmer, SaleRecord } from '@/types/domain';
 import { BarcodeSvg } from './BarcodeSvg';
 
 interface ThermalStoreSaleReceiptProps {
   sale: SaleRecord;
   customer?: Customer;
+  farmer?: Farmer;
   recordedBy?: string;
 }
 
 export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = ({
   sale,
   customer,
+  farmer,
   recordedBy = 'Hamid Mahmood',
 }) => {
+  const isWalkInSale = Boolean(
+    sale.buyerType === 'walkin' || sale.isWalkIn || sale.customerCode === 'WALK-IN',
+  );
+  const isFarmerSale = Boolean(
+    !isWalkInSale && (sale.buyerType === 'farmer' || sale.customerCode.startsWith('FRM-')),
+  );
   const remaining = Math.max(0, sale.totalAmount - sale.receivedAmount);
   const payBadge =
     sale.status === 'Reversed'
@@ -26,11 +34,31 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
 
   const shippingFee = sale.shippingFee ?? 0;
   const advanceApplied = sale.advanceApplied ?? 0;
-  const closingKhata = customer?.storeBalance ?? remaining;
+  const closingKhata =
+    sale.saleDivision === 'aarat'
+      ? customer?.aaratBalance ?? remaining
+      : sale.saleDivision === 'mixed'
+        ? (customer?.storeBalance ?? 0) + (customer?.aaratBalance ?? 0)
+        : customer?.storeBalance ?? remaining;
   const previousKhata =
     sale.status === 'Posted' ? closingKhata - remaining - advanceApplied : closingKhata;
   const formatKhataVal = (val: number) =>
     val < 0 ? `PKR ${formatNumber(Math.abs(val))} Adv.` : `PKR ${formatNumber(val)}`;
+  const farmerClosingPayable = farmer?.currentPayable ?? -remaining;
+  const farmerPreviousPayable =
+    sale.status === 'Posted' ? farmerClosingPayable + remaining : farmerClosingPayable;
+  const formatFarmerPayable = (val: number) =>
+    val < 0
+      ? `PKR ${formatNumber(Math.abs(val))} Adv. Recv.`
+      : val > 0
+        ? `PKR ${formatNumber(val)} Payable`
+        : 'PKR 0';
+  const receiptTitle =
+    sale.saleDivision === 'aarat'
+      ? 'Aarat Crop Sale Receipt'
+      : sale.saleDivision === 'mixed'
+        ? 'Sales Receipt (Store & Crop)'
+        : 'Store Sale Receipt';
 
   const unitTotals = Object.entries(
     sale.items.reduce<Record<string, number>>((acc, item) => {
@@ -63,7 +91,7 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
           Tel: 0321 3939363
         </p>
         <div className="mt-1.5 w-full py-1.5 bg-light-on-surface text-light-surface font-headline text-label-lg uppercase tracking-widest rounded-sm">
-          Store Sale Receipt
+          {receiptTitle}
         </div>
       </header>
 
@@ -82,6 +110,12 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
           <span className="text-light-on-surface-variant">Date:</span>
           <span className="font-body text-light-on-surface tabular-nums">{sale.date}</span>
         </div>
+        {sale.dispatchRef && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-light-on-surface-variant">Truck / Bilty No:</span>
+            <span className="font-body text-light-on-surface tabular-nums">{sale.dispatchRef}</span>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
           <span className="text-light-on-surface-variant">Status:</span>
           <span className="font-label text-label-md text-light-on-surface uppercase">
@@ -102,16 +136,18 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
         className="flex flex-col gap-0.5 pb-3 border-b border-dashed border-light-outline-strong text-body-sm"
       >
         <span className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
-          Customer
+          {isFarmerSale ? 'Farmer (Aarat)' : 'Customer'}
         </span>
         <span className="font-headline text-headline-sm text-light-on-surface">
           {sale.customerName}{' '}
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            ({sale.isWalkIn || sale.customerCode === 'WALK-IN' ? 'Walk-in' : sale.customerCode})
+            ({isWalkInSale ? 'Walk-in' : sale.customerCode})
           </span>
         </span>
         <span className="font-body text-light-on-surface-variant tabular-nums">
-          {[sale.customerPhone, customer?.address].filter(Boolean).join(' · ') || '—'}
+          {[sale.customerPhone, isFarmerSale ? farmer?.village : customer?.address]
+            .filter(Boolean)
+            .join(' · ') || '—'}
         </span>
       </section>
 
@@ -126,14 +162,21 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
         </div>
 
         <div className="flex flex-col gap-2.5 text-body-sm">
-          {sale.items.map((item) => (
+          {sale.items.length === 0 ? (
+            <p className="text-light-on-surface-variant py-1">
+              Cash-only voucher (no inventory items).
+            </p>
+          ) : sale.items.map((item) => (
             <div key={item.id} className="flex items-start justify-between gap-2">
               <div className="flex flex-col">
                 <span className="font-label text-label-lg text-light-on-surface">
                   {item.productName}
                 </span>
                 <span className="text-light-on-surface-variant tabular-nums">
-                  {item.packing} · {formatNumber(item.qty)} {item.unit} × {formatNumber(item.rate)}
+                  {item.itemSource === 'aarat'
+                    ? `${formatNumber(item.qty, 2)} ${item.unit} (${formatNumber(item.qtyInMann ?? item.qty, 2)} Md)`
+                    : `${item.packing} · ${formatNumber(item.qty)} ${item.unit}`}{' '}
+                  × {formatNumber(item.rate)}
                   {item.discount > 0 ? ` (−${formatNumber(item.discount)})` : ''}
                 </span>
               </div>
@@ -172,6 +215,16 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
             <span className="text-light-on-surface-variant">Shipping Fee</span>
             <span className="tabular-nums text-light-on-surface">
               PKR {formatNumber(shippingFee)}
+            </span>
+          </div>
+        )}
+        {(sale.cashGiven ?? 0) > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-light-on-surface-variant">
+              Cash / Money Issued{sale.cashGivenNotes ? ` (${sale.cashGivenNotes})` : ''}
+            </span>
+            <span className="tabular-nums text-light-on-surface shrink-0">
+              PKR {formatNumber(sale.cashGiven ?? 0)}
             </span>
           </div>
         )}
@@ -215,7 +268,7 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
           <span className="tabular-nums">PKR {formatNumber(remaining)}</span>
         </div>
 
-        {!(sale.isWalkIn || sale.customerCode === 'WALK-IN') && customer && (
+        {!isWalkInSale && !isFarmerSale && customer && (
           <div className="mt-2 pt-2 border-t border-dashed border-light-outline-strong flex flex-col gap-0.5 bg-light-surface-variant p-2.5 rounded-sm">
             <div className="flex items-center justify-between text-label-md text-light-on-surface-variant">
               <span>Previous Khata Balance</span>
@@ -224,6 +277,21 @@ export const ThermalStoreSaleReceipt: React.FC<ThermalStoreSaleReceiptProps> = (
             <div className="flex items-center justify-between font-headline text-label-lg text-light-on-surface">
               <span>{closingKhata < 0 ? 'Closing Advance Balance' : 'Closing Khata Receivable'}</span>
               <span className="tabular-nums">{formatKhataVal(closingKhata)}</span>
+            </div>
+          </div>
+        )}
+
+        {isFarmerSale && farmer && (
+          <div className="mt-2 pt-2 border-t border-dashed border-light-outline-strong flex flex-col gap-0.5 bg-light-surface-variant p-2.5 rounded-sm">
+            <div className="flex items-center justify-between text-label-md text-light-on-surface-variant">
+              <span>Previous Farmer Khata</span>
+              <span className="tabular-nums">{formatFarmerPayable(farmerPreviousPayable)}</span>
+            </div>
+            <div className="flex items-center justify-between font-headline text-label-lg text-light-on-surface">
+              <span>
+                {farmerClosingPayable < 0 ? 'Closing Farmer Advance' : 'Closing Farmer Payable'}
+              </span>
+              <span className="tabular-nums">{formatFarmerPayable(farmerClosingPayable)}</span>
             </div>
           </div>
         )}

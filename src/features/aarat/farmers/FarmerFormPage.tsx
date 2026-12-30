@@ -29,6 +29,7 @@ export const FarmerFormPage: React.FC = () => {
   const [village, setVillage] = useState('');
   const [tehsil, setTehsil] = useState('Okara');
   const [notes, setNotes] = useState('');
+  const [openingBalanceType, setOpeningBalanceType] = useState<'payable' | 'advance'>('advance');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [asOfDate, setAsOfDate] = useState(() => todayIsoDate());
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -42,6 +43,10 @@ export const FarmerFormPage: React.FC = () => {
       setStatus(existing.status);
       setVillage(existing.village);
       setTehsil(existing.tehsil || 'Okara');
+      setOpeningBalanceType(
+        existing.openingBalanceType ??
+          (existing.openingBalance > 0 && existing.currentPayable < 0 ? 'advance' : 'payable'),
+      );
       setOpeningBalance(String(existing.openingBalance));
       setNotes(existing.notes || '');
     }
@@ -73,6 +78,7 @@ export const FarmerFormPage: React.FC = () => {
         phone: parsed.data.phone,
         village: parsed.data.village,
         ...(parsed.data.tehsil ? { tehsil: parsed.data.tehsil } : {}),
+        openingBalanceType,
         openingBalance: parsed.data.openingBalance,
         ...(!isEdit && parsed.data.openingBalance > 0 ? { openingDate: asOfDate } : {}),
         status: parsed.data.status,
@@ -331,48 +337,89 @@ export const FarmerFormPage: React.FC = () => {
             </span>
           </header>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="open-bal" className="font-label text-label-lg text-light-on-surface">
-                Opening Payable (PKR)
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label
+                className={`flex items-start gap-3 p-3.5 rounded border cursor-pointer transition-colors duration-state-change ${
+                  openingBalanceType === 'advance'
+                    ? 'bg-primary-95/50 border-light-primary'
+                    : 'bg-light-surface-variant border-light-outline'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="farmer-opening-type"
+                  checked={openingBalanceType === 'advance'}
+                  onChange={() => setOpeningBalanceType('advance')}
+                  className="mt-1 accent-light-primary"
+                />
+                <div className="flex flex-col">
+                  <span className="font-label text-label-lg text-light-on-surface">
+                    Farmer Advance Receivable (Took Before)
+                  </span>
+                  <span className="font-body text-body-sm text-light-on-surface-variant">
+                    Farmer already took cash/seed/fertilizer earlier and owes this amount to you.
+                  </span>
+                </div>
               </label>
-              <input
-                id="open-bal"
-                type="number"
-                min={0}
-                value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
-              />
+
+              <label
+                className={`flex items-start gap-3 p-3.5 rounded border cursor-pointer transition-colors duration-state-change ${
+                  openingBalanceType === 'payable'
+                    ? 'bg-tertiary-95/50 border-harvest-amber'
+                    : 'bg-light-surface-variant border-light-outline'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="farmer-opening-type"
+                  checked={openingBalanceType === 'payable'}
+                  onChange={() => setOpeningBalanceType('payable')}
+                  className="mt-1 accent-light-primary"
+                />
+                <div className="flex flex-col">
+                  <span className="font-label text-label-lg text-light-on-surface">
+                    Opening Payable Owed to Farmer
+                  </span>
+                  <span className="font-body text-body-sm text-light-on-surface-variant">
+                    Unpaid crop balance owed to this farmer from an earlier season.
+                  </span>
+                </div>
+              </label>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="open-dir" className="font-label text-label-lg text-light-on-surface">
-                Balance Type
-              </label>
-              <input
-                id="open-dir"
-                type="text"
-                value="Payable to Farmer"
-                readOnly
-                className="w-full px-3.5 py-2.5 rounded bg-light-background border border-light-outline text-light-on-surface-variant font-body text-body-md cursor-not-allowed"
-              />
-            </div>
-
-            {!isEdit && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="open-date" className="font-label text-label-lg text-light-on-surface">
-                  As-Of Date
+                <label htmlFor="open-bal" className="font-label text-label-lg text-light-on-surface">
+                  {openingBalanceType === 'advance'
+                    ? 'Opening Advance Receivable (PKR)'
+                    : 'Opening Payable to Farmer (PKR)'}
                 </label>
                 <input
-                  id="open-date"
-                  type="date"
-                  value={asOfDate}
-                  onChange={(e) => setAsOfDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+                  id="open-bal"
+                  type="number"
+                  min={0}
+                  value={openingBalance}
+                  onChange={(e) => setOpeningBalance(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md tabular-nums"
                 />
               </div>
-            )}
+
+              {!isEdit && (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="open-date" className="font-label text-label-lg text-light-on-surface">
+                    As-Of Date
+                  </label>
+                  <input
+                    id="open-date"
+                    type="date"
+                    value={asOfDate}
+                    onChange={(e) => setAsOfDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </section>
 

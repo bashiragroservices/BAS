@@ -20,10 +20,12 @@ export const A4FarmerKhataStatement: React.FC<A4FarmerKhataStatementProps> = ({
   const totalDebit = entries.reduce((sum, e) => sum + e.debit, 0);
   const totalCredit = entries.reduce((sum, e) => sum + e.credit, 0);
   const cropProceeds = entries
-    .filter((e) => !e.reference.startsWith('FRM-') && e.credit > 0)
+    .filter((e) => e.reference.startsWith('ARP-') && e.credit > 0)
     .reduce((sum, e) => sum + e.credit, 0);
   const generatedDisplay = formatIsoToDisplayDate(todayIsoDate());
   const periodLabel = `${formatIsoToDisplayDate(fromDate)} – ${formatIsoToDisplayDate(toDate)}`;
+  const fmtSigned = (val: number) =>
+    val < 0 ? `PKR ${formatNumber(Math.abs(val))} Adv.` : `PKR ${formatNumber(val)}`;
 
   return (
     <article
@@ -125,16 +127,18 @@ export const A4FarmerKhataStatement: React.FC<A4FarmerKhataStatementProps> = ({
           </div>
           <div className="rounded border border-light-outline p-3.5 flex flex-col gap-1">
             <span className="font-label text-label-sm text-light-on-surface-variant">
-              Payouts &amp; Debit (−)
+              Advances &amp; Payouts (−)
             </span>
             <span className="font-metric text-metric-md text-light-on-secondary-container tabular-nums">
               PKR {formatNumber(totalDebit)}
             </span>
           </div>
           <div className="rounded border border-harvest-amber/70 bg-tertiary-95/40 p-3.5 flex flex-col gap-1">
-            <span className="font-label text-label-sm text-light-on-surface">Closing Payable</span>
+            <span className="font-label text-label-sm text-light-on-surface">
+              {farmer.currentPayable < 0 ? 'Advance Receivable' : 'Closing Payable'}
+            </span>
             <span className="font-metric text-metric-md text-tertiary-40 tabular-nums">
-              PKR {formatNumber(farmer.currentPayable)}
+              {fmtSigned(farmer.currentPayable)}
             </span>
           </div>
         </section>
@@ -193,7 +197,7 @@ export const A4FarmerKhataStatement: React.FC<A4FarmerKhataStatementProps> = ({
                           : 'text-light-on-surface-variant'
                       }`}
                     >
-                      {entry.method || (entry.credit > 0 ? 'Aarat Crop' : 'Payment')}
+                      {entry.type || entry.method || (entry.credit > 0 ? 'Crop Arrival' : 'Payment')}
                     </td>
                     <td className="px-2 py-3 text-light-on-surface">{entry.description}</td>
                     <td className="px-2 py-3 text-right text-light-on-secondary-container font-medium tabular-nums whitespace-nowrap">
@@ -203,7 +207,7 @@ export const A4FarmerKhataStatement: React.FC<A4FarmerKhataStatementProps> = ({
                       {entry.credit > 0 ? `PKR ${formatNumber(entry.credit)}` : '—'}
                     </td>
                     <td className="pl-2 pr-3 py-3 text-right font-headline text-label-md text-light-on-surface tabular-nums whitespace-nowrap">
-                      PKR {formatNumber(entry.runningBalance)}
+                      {fmtSigned(entry.runningBalance)}
                     </td>
                   </tr>
                 ))
@@ -221,7 +225,7 @@ export const A4FarmerKhataStatement: React.FC<A4FarmerKhataStatementProps> = ({
                   PKR {formatNumber(totalCredit)}
                 </td>
                 <td className="pl-2 pr-3 py-3 text-right font-headline text-label-lg text-light-on-surface tabular-nums whitespace-nowrap">
-                  PKR {formatNumber(farmer.currentPayable)}
+                  {fmtSigned(farmer.currentPayable)}
                 </td>
               </tr>
             </tfoot>
@@ -231,8 +235,9 @@ export const A4FarmerKhataStatement: React.FC<A4FarmerKhataStatementProps> = ({
         {/* Accounting Note */}
         <div className="rounded bg-light-surface-variant border border-light-outline px-4 py-3 flex items-center justify-between gap-4 text-body-sm text-light-on-surface-variant">
           <span>
-            <strong>Accounting Note:</strong> Credit (+) records net crop proceeds payable to the
-            farmer. Debit (−) records cash advances and payouts settled against khata.
+            <strong>Accounting Note:</strong> Debit (−) records Cash Advances, Store Agri-Inputs
+            (Seed/Fertilizer/Pesticide), and Payouts. Credit (+) records Harvest Crop Proceeds.
+            Negative balance indicates Advance Receivable from farmer.
           </span>
           <span className="font-label text-label-md text-light-on-surface whitespace-nowrap">
             Currency: PKR

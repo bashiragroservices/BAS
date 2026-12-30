@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aaratService } from '@/services/aaratService';
-import { CommodityMovement } from '@/types/domain';
+import { CommodityMovement, PageSizeOption } from '@/types/domain';
 import { formatNumber, formatPKR, parseDisplayDateToIso, todayIsoDate } from '@/lib/formatters';
 import { stockAdjustmentSchema } from '@/lib/validators';
 import { downloadCsv } from '@/lib/csvExport';
@@ -36,6 +36,7 @@ export const CommodityDetailPage: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
 
   // Adjustment modal fields (Reduce-only for shrinkage/loss write-offs)
   const [adjQty, setAdjQty] = useState('5');
@@ -47,6 +48,33 @@ export const CommodityDetailPage: React.FC = () => {
     queryKey: ['commodity', code],
     queryFn: () => (code ? aaratService.getCommodity(code) : Promise.resolve(undefined)),
     enabled: Boolean(code),
+  });
+
+  useEffect(() => {
+    setPage(1);
+  }, [code, refSearch, typeFilter, dateFilter]);
+
+  const { data: movementsPage } = useQuery({
+    queryKey: [
+      'commodity-movements',
+      'paginated',
+      code,
+      page,
+      pageSize,
+      refSearch,
+      typeFilter,
+      dateFilter,
+    ],
+    queryFn: () =>
+      aaratService.listCommodityMovementsPaginated(code!, {
+        page,
+        limit: pageSize,
+        search: refSearch,
+        type: typeFilter,
+        date: dateFilter,
+      }),
+    enabled: Boolean(code),
+    placeholderData: keepPreviousData,
   });
 
   const { data: movements = [] } = useQuery({
@@ -68,31 +96,9 @@ export const CommodityDetailPage: React.FC = () => {
     return () => document.removeEventListener('click', onOut);
   }, [moreOpen]);
 
-  const availableMonths = useMemo(() => {
-    const months = new Set<string>();
-    movements.forEach((m) => {
-      const parts = m.date.trim().split(/\s+/);
-      if (parts.length === 3) months.add(`${parts[1]} ${parts[2]}`);
-    });
-    return Array.from(months);
-  }, [movements]);
-
-  const filteredMovements = useMemo(() => {
-    const q = refSearch.trim().toLowerCase();
-    return movements.filter((m) => {
-      const okQ =
-        !q ||
-        m.reference.toLowerCase().includes(q) ||
-        m.partyOrDescription.toLowerCase().includes(q);
-      const okType = typeFilter === 'all' || m.type === typeFilter;
-      const okDate =
-        dateFilter === 'all' || m.date.toLowerCase().includes(dateFilter.toLowerCase());
-      return okQ && okType && okDate;
-    });
-  }, [movements, refSearch, typeFilter, dateFilter]);
-
-  const pageSize = 10;
-  const pagedMovements = filteredMovements.slice((page - 1) * pageSize, page * pageSize);
+  const pagedMovements = movementsPage?.items ?? [];
+  const totalMovementsCount = movementsPage?.total ?? 0;
+  const availableMonths = movementsPage?.summary?.months ?? [];
 
   if (!commodity) {
     return (
@@ -121,18 +127,10 @@ export const CommodityDetailPage: React.FC = () => {
         ? 'Low Stock'
         : 'In Stock';
 
-  const openTotal = movements
-    .filter((m) => m.type === 'Opening')
-    .reduce((s, m) => s + m.qtyChangeMann, 0);
-  const inTotal = movements
-    .filter((m) => m.type === 'Aarat Purchase')
-    .reduce((s, m) => s + m.qtyChangeMann, 0);
-  const outTotal = Math.abs(
-    movements.filter((m) => m.type === 'Aarat Sale').reduce((s, m) => s + m.qtyChangeMann, 0),
-  );
-  const adjTotal = movements
-    .filter((m) => m.type === 'Adjustment')
-    .reduce((s, m) => s + m.qtyChangeMann, 0);
+  const openTotal = movementsPage?.summary?.openTotal ?? 0;
+  const inTotal = movementsPage?.summary?.inTotal ?? 0;
+  const outTotal = movementsPage?.summary?.outTotal ?? 0;
+  const adjTotal = movementsPage?.summary?.adjTotal ?? 0;
 
   const scaleMax = Math.max(commodity.availMann, commodity.minAlertMann * 2, 100);
   const stockBarPct = Math.min(100, Math.round((commodity.availMann / scaleMax) * 100));
@@ -686,7 +684,7 @@ export const CommodityDetailPage: React.FC = () => {
                 </p>
               </div>
               <span className="font-label text-label-md text-light-on-surface-variant tabular-nums">
-                {filteredMovements.length} movements
+                {totalMovementsCount} movements
               </span>
             </header>
 
@@ -719,6 +717,7 @@ export const CommodityDetailPage: React.FC = () => {
                 <option value="all">All Types</option>
                 <option value="Aarat Purchase">Farmer Purchases In</option>
                 <option value="Aarat Sale">Aarat Sales Out</option>
+                <option value="Payroll">Payroll Issue</option>
                 <option value="Adjustment">Adjustments</option>
                 <option value="Opening">Opening Stock</option>
               </select>
@@ -872,8 +871,13 @@ export const CommodityDetailPage: React.FC = () => {
                               onClick={() => {
                                 if (m.reference.startsWith('ARP-')) {
                                   navigate(`/aarat/purchases/${m.reference}`);
-                                } else if (m.reference.startsWith('AAR-')) {
-                                  navigate(`/aarat/sales/${m.reference}`);
+                                } else if (
+                                  m.reference.startsWith('AAR-') ||
+                                  m.reference.startsWith('INV-')
+                                ) {
+                                  navigate(`/sales/${m.reference}`);
+                                } else if (m.type === 'Payroll') {
+                                  navigate('/payroll');
                                 } else {
                                   showToast(
                                     `${m.type} (${m.reference}): ${m.partyOrDescription}`,
@@ -895,10 +899,11 @@ export const CommodityDetailPage: React.FC = () => {
             </div>
 
             <Pagination
-              totalItems={filteredMovements.length}
+              totalItems={totalMovementsCount}
               pageSize={pageSize}
               currentPage={page}
               onPageChange={setPage}
+              onPageSizeChange={setPageSize}
               itemLabel="movements"
             />
           </article>

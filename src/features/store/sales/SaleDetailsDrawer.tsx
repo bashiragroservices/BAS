@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { salesService } from '@/services/salesService';
 import { khataService } from '@/services/khataService';
+import { aaratService } from '@/services/aaratService';
 import { PaymentMethod, SaleRecord } from '@/types/domain';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { paymentSchema } from '@/lib/validators';
@@ -60,11 +61,27 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
     enabled: Boolean(saleId),
   });
 
+  const isWalkInSale = Boolean(
+    sale?.buyerType === 'walkin' || sale?.isWalkIn || sale?.customerCode === 'WALK-IN',
+  );
+  const isFarmerSale = Boolean(
+    !isWalkInSale &&
+      (sale?.buyerType === 'farmer' || sale?.customerCode.startsWith('FRM-')),
+  );
+
   const { data: customer } = useQuery({
     queryKey: ['customer', sale?.customerCode],
     queryFn: () =>
       sale?.customerCode ? khataService.getCustomer(sale.customerCode) : Promise.resolve(undefined),
-    enabled: Boolean(sale?.customerCode),
+    enabled: Boolean(sale?.customerCode && !isWalkInSale && !isFarmerSale),
+  });
+
+  const farmerLookupCode = sale?.farmerCode || sale?.customerCode;
+  const { data: farmer } = useQuery({
+    queryKey: ['farmer', farmerLookupCode],
+    queryFn: () =>
+      farmerLookupCode ? aaratService.getFarmer(farmerLookupCode) : Promise.resolve(undefined),
+    enabled: Boolean(farmerLookupCode && isFarmerSale),
   });
 
   useEffect(() => {
@@ -399,21 +416,37 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
         >
           <header className="flex items-center justify-between gap-2 border-b border-light-outline pb-2.5">
             <h3 className="font-headline text-headline-sm text-light-on-surface">
-              Customer Information
+              {isFarmerSale ? 'Farmer Information' : 'Customer Information'}
             </h3>
-            <Link
-              to={`/customers-khata/${sale.customerCode}`}
-              className="font-label text-label-md text-light-primary hover:underline no-print"
-            >
-              View Customer Khata
-            </Link>
+            {isFarmerSale ? (
+              <Link
+                to={`/aarat/farmers/${farmerLookupCode}`}
+                className="font-label text-label-md text-light-primary hover:underline no-print"
+              >
+                View Farmer Khata
+              </Link>
+            ) : !isWalkInSale ? (
+              <Link
+                to={`/customers-khata/${sale.customerCode}`}
+                className="font-label text-label-md text-light-primary hover:underline no-print"
+              >
+                View Customer Khata
+              </Link>
+            ) : null}
           </header>
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">
-                Customer Name
+                {isFarmerSale ? 'Farmer Name' : 'Customer Name'}
               </dt>
-              <dd className="font-label text-label-lg text-light-on-surface">{sale.customerName}</dd>
+              <dd className="font-label text-label-lg text-light-on-surface">
+                {sale.customerName}
+                {isFarmerSale && (
+                  <span className="ml-2 inline-flex px-1.5 py-0.5 rounded bg-primary-95 text-primary-30 font-label text-[10px]">
+                    Farmer
+                  </span>
+                )}
+              </dd>
             </div>
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">Phone</dt>
@@ -422,23 +455,43 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
               </dd>
             </div>
             <div>
-              <dt className="font-label text-label-sm text-light-on-surface-variant">Address</dt>
+              <dt className="font-label text-label-sm text-light-on-surface-variant">
+                {isFarmerSale ? 'Village / Chak' : 'Address'}
+              </dt>
               <dd className="font-body text-body-sm text-light-on-surface">
-                {sale.isWalkIn || sale.customerCode === 'WALK-IN'
+                {isWalkInSale
                   ? '—'
-                  : customer?.address || '—'}
+                  : isFarmerSale
+                    ? farmer?.village || '—'
+                    : customer?.address || '—'}
               </dd>
             </div>
             <div>
               <dt className="font-label text-label-sm text-light-on-surface-variant">
-                Customer Account
+                {isFarmerSale ? 'Account Type' : 'Customer Account'}
               </dt>
               <dd className="font-label text-label-md text-light-on-surface">
-                {sale.isWalkIn || sale.customerCode === 'WALK-IN'
+                {isWalkInSale
                   ? 'Walk-in (Cash Sale)'
-                  : 'Customer Khata'}
+                  : isFarmerSale
+                    ? 'Farmer Khata (Aarat Advance)'
+                    : sale.saleDivision === 'aarat'
+                      ? 'Aarat Customer Khata'
+                      : sale.saleDivision === 'mixed'
+                        ? 'Store & Aarat Khata'
+                        : 'Store Customer Khata'}
               </dd>
             </div>
+            {sale.dispatchRef && (
+              <div>
+                <dt className="font-label text-label-sm text-light-on-surface-variant">
+                  Truck / Bilty Ref
+                </dt>
+                <dd className="font-body text-body-sm text-light-on-surface tabular-nums">
+                  {sale.dispatchRef}
+                </dd>
+              </div>
+            )}
           </dl>
         </section>
 
@@ -464,15 +517,38 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline">
-                {sale.items.map((item) => (
+                {sale.items.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="px-3.5 py-4 text-center font-body text-body-sm text-light-on-surface-variant"
+                    >
+                      Cash-only transaction (no inventory items sold).
+                    </td>
+                  </tr>
+                ) : sale.items.map((item) => (
                   <tr key={item.id}>
                     <td className="px-3.5 py-2.5">
                       <div className="flex flex-col">
-                        <span className="font-label text-label-md text-light-on-surface">
-                          {item.productName}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-label text-label-md text-light-on-surface">
+                            {item.productName}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-label text-[10px] ${
+                              item.itemSource === 'aarat'
+                                ? 'bg-tertiary-95 text-light-on-tertiary-container'
+                                : 'bg-primary-95 text-light-on-primary-container'
+                            }`}
+                          >
+                            {item.itemSource === 'aarat' ? 'Crop' : 'Store'}
+                          </span>
+                        </div>
                         <span className="font-body text-body-sm text-light-on-surface-variant">
-                          {item.category} • {item.packing}
+                          {item.category} •{' '}
+                          {item.itemSource === 'aarat' && item.qtyInMann !== undefined
+                            ? `${item.qtyInMann} Mann`
+                            : item.packing}
                         </span>
                       </div>
                     </td>
@@ -506,6 +582,17 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                     </td>
                     <td className="px-3.5 py-1.5 text-right font-body text-body-sm text-light-on-surface tabular-nums">
                       + {formatPKR(sale.shippingFee ?? 0)}
+                    </td>
+                  </tr>
+                )}
+                {(sale.cashGiven ?? 0) > 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-3.5 py-1.5 font-body text-body-sm text-tertiary-40">
+                      Cash / Money Issued
+                      {sale.cashGivenNotes ? ` (${sale.cashGivenNotes})` : ''}
+                    </td>
+                    <td className="px-3.5 py-1.5 text-right font-label text-label-md text-tertiary-40 tabular-nums">
+                      + {formatPKR(sale.cashGiven ?? 0)}
                     </td>
                   </tr>
                 )}
@@ -545,6 +632,22 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
             <span>Discount</span>
             <span className="tabular-nums">{formatPKR(sale.discount)}</span>
           </div>
+          {(sale.shippingFee ?? 0) > 0 && (
+            <div className="flex justify-between font-body text-body-sm text-light-on-surface-variant">
+              <span>Shipping Fee</span>
+              <span className="tabular-nums text-light-on-surface">
+                + {formatPKR(sale.shippingFee ?? 0)}
+              </span>
+            </div>
+          )}
+          {(sale.cashGiven ?? 0) > 0 && (
+            <div className="flex justify-between font-body text-body-sm text-tertiary-40">
+              <span>
+                Cash Issued{sale.cashGivenNotes ? ` (${sale.cashGivenNotes})` : ''}
+              </span>
+              <span className="tabular-nums">+ {formatPKR(sale.cashGiven ?? 0)}</span>
+            </div>
+          )}
           <div className="pt-1.5 border-t border-light-outline flex justify-between font-headline text-headline-sm text-light-on-surface">
             <span>Grand Total</span>
             <span className="tabular-nums">{formatPKR(sale.totalAmount)}</span>
@@ -553,7 +656,11 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
             <span>Amount Received</span>
             <span className="tabular-nums">{formatPKR(sale.receivedAmount)}</span>
           </div>
-          <div className="flex justify-between font-headline text-headline-sm text-tertiary-40">
+          <div
+            className={`flex justify-between font-headline text-headline-sm ${
+              remaining > 0 ? 'text-agriculture-green' : 'text-light-on-surface-variant'
+            }`}
+          >
             <span>Remaining Balance</span>
             <span className="tabular-nums">{formatPKR(remaining)}</span>
           </div>
@@ -617,7 +724,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
                         {formatPKR(p.amount)}
                       </td>
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap no-print">
-                        {sale.isWalkIn || sale.customerCode === 'WALK-IN' ? (
+                        {isWalkInSale || isFarmerSale ? (
                           <span className="font-body text-body-sm text-light-on-surface-variant">—</span>
                         ) : (
                           <div className="inline-flex items-center gap-1">
@@ -678,14 +785,23 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
         >
           <header className="flex items-center justify-between gap-2 border-b border-light-outline pb-2">
             <h3 className="font-headline text-headline-sm text-light-on-surface">
-              Customer Account Impact
+              {isFarmerSale ? 'Farmer Account Impact' : 'Customer Account Impact'}
             </h3>
-            <Link
-              to={`/customers-khata/${sale.customerCode}`}
-              className="font-label text-label-md text-light-primary hover:underline no-print"
-            >
-              View Related Ledger Entry
-            </Link>
+            {isFarmerSale ? (
+              <Link
+                to={`/aarat/farmers/${farmerLookupCode}`}
+                className="font-label text-label-md text-light-primary hover:underline no-print"
+              >
+                View Farmer Khata
+              </Link>
+            ) : !isWalkInSale ? (
+              <Link
+                to={`/customers-khata/${sale.customerCode}`}
+                className="font-label text-label-md text-light-primary hover:underline no-print"
+              >
+                View Related Ledger Entry
+              </Link>
+            ) : null}
           </header>
           <div className="flex justify-between font-body text-body-sm text-light-on-surface-variant">
             <span>Sale Amount</span>
@@ -698,7 +814,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
             </span>
           </div>
           <div className="flex justify-between font-label text-label-md text-tertiary-40">
-            <span>Outstanding Created</span>
+            <span>{isFarmerSale ? 'Added to Farmer Khata' : 'Outstanding Created'}</span>
             <span className="tabular-nums">{formatPKR(remaining)}</span>
           </div>
         </section>
@@ -905,6 +1021,7 @@ export const SaleDetailsDrawer: React.FC<SaleDetailsDrawerProps> = ({
         <ThermalStoreSaleReceipt
           sale={sale}
           customer={customer}
+          farmer={farmer}
           recordedBy={user?.name}
         />
       </PrintPreviewModal>
