@@ -10,6 +10,8 @@ import { Modal } from '@/components/ui/Modal';
 import { ConfirmDeleteModal } from '@/components/ui/ConfirmDeleteModal';
 import { Pagination } from '@/components/ui/Pagination';
 import { RowContextMenu } from '@/components/ui/RowContextMenu';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildCommoditySelectOptions } from '@/lib/itemSelectOptions';
 
 export const CommodityStockPage: React.FC = () => {
   const navigate = useNavigate();
@@ -541,18 +543,19 @@ export const CommodityStockPage: React.FC = () => {
             >
               Commodity
             </label>
-            <select
+            <SearchableSelect
               id="adj-commodity"
+              ariaLabel="Commodity"
               value={adjCode}
-              onChange={(e) => setAdjCode(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-            >
-              {commodities.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name} ({formatNumber(c.availMann, 2)} Mann)
-                </option>
-              ))}
-            </select>
+              onChange={setAdjCode}
+              options={buildCommoditySelectOptions(commodities, adjCode, {
+                includeAllStatuses: true,
+              })}
+              placeholder="-- Select Commodity --"
+              searchPlaceholder="Type commodity name or code..."
+              emptyMessage="No matching commodity found."
+              size="md"
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

@@ -7,6 +7,8 @@ import { Employee, InKindSource, PaymentMethod } from '@/types/domain';
 import { formatNumber, formatPKR, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildCommoditySelectOptions, buildProductSelectOptions } from '@/lib/itemSelectOptions';
 
 interface PayoutModalProps {
   employee: Employee | null;
@@ -492,26 +494,20 @@ export const PayrollInKindModal: React.FC<InKindModalProps> = ({
             >
               Wheat / Rice / Commodity <span className="text-error-30">*</span>
             </label>
-            <select
+            <SearchableSelect
               id="inkind-commodity"
+              ariaLabel="Wheat / Rice / Commodity"
               value={commodityCode}
-              onChange={(e) => {
-                setCommodityCode(e.target.value);
-                recomputeSuggestedValue('aarat', e.target.value, qtyNum, unit);
+              onChange={(code) => {
+                setCommodityCode(code);
+                recomputeSuggestedValue('aarat', code, qtyNum, unit);
               }}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-            >
-              <option value="" disabled>
-                -- Select Commodity --
-              </option>
-              {commodities
-                .filter((c) => c.status === 'Active')
-                .map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name} — {c.variety} (Avail: {formatNumber(c.availMann, 2)} Mann)
-                  </option>
-                ))}
-            </select>
+              options={buildCommoditySelectOptions(commodities, commodityCode)}
+              placeholder="-- Select Commodity --"
+              searchPlaceholder="Type commodity name, variety, or code..."
+              emptyMessage="No matching commodity found."
+              size="md"
+            />
             {selectedCommodity && (
               <p className="mt-1 font-body text-[12px] text-light-on-surface-variant tabular-nums">
                 Available: <strong>{formatNumber(selectedCommodity.availMann, 2)} Mann</strong> (
@@ -530,29 +526,22 @@ export const PayrollInKindModal: React.FC<InKindModalProps> = ({
             >
               Store Product <span className="text-error-30">*</span>
             </label>
-            <select
+            <SearchableSelect
               id="inkind-product"
+              ariaLabel="Store Product"
               value={productCode}
-              onChange={(e) => {
-                const code = e.target.value;
+              onChange={(code) => {
                 setProductCode(code);
                 const prod = products.find((p) => p.code === code);
                 if (prod) setUnit(prod.unit || 'Bag');
                 recomputeSuggestedValue('store', code, qtyNum, prod?.unit || 'Bag');
               }}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md"
-            >
-              <option value="" disabled>
-                -- Select Product --
-              </option>
-              {products
-                .filter((p) => p.status === 'Active')
-                .map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name} ({p.code}) — Avail: {p.availableQty} {p.unit}
-                  </option>
-                ))}
-            </select>
+              options={buildProductSelectOptions(products, productCode, { rateType: 'sale' })}
+              placeholder="-- Select Product --"
+              searchPlaceholder="Type product name, category, or code..."
+              emptyMessage="No matching product found."
+              size="md"
+            />
             {selectedProduct && (
               <p className="mt-1 font-body text-[12px] text-light-on-surface-variant tabular-nums">
                 Available: <strong>{selectedProduct.availableQty} {selectedProduct.unit}</strong> ·

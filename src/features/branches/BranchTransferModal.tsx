@@ -6,6 +6,8 @@ import { BranchTransfer, BranchTransferDirection } from '@/types/domain';
 import { formatPKR, todayIsoDate } from '@/lib/formatters';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildProductSelectOptions } from '@/lib/itemSelectOptions';
 
 interface TransferDraftRow {
   rowId: string;
@@ -388,35 +390,30 @@ export const BranchTransferModal: React.FC<BranchTransferModalProps> = ({
                 {enrichedRows.map((row) => (
                   <tr key={row.rowId} className={row.exceedsStock ? 'bg-error-95/30' : ''}>
                     <td className="px-3 py-2.5">
-                      <select
-                        aria-label="Select Product"
-                        value={row.productCode}
-                        onChange={(e) => updateRow(row.rowId, { productCode: e.target.value })}
-                        className="w-full min-w-[180px] px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
-                      >
-                        <option value="">-- Select Product --</option>
-                        {mode === 'dispatch'
-                          ? mainProducts
-                              .filter((p) => p.status === 'Active' || p.code === row.productCode)
-                              .map((p) => (
-                                <option key={p.code} value={p.code}>
-                                  {p.name} ({p.availableQty} {p.unit} avail)
-                                </option>
-                              ))
-                          : branchStockForSelected.length > 0
-                            ? branchStockForSelected.map((b) => (
-                                <option key={b.productCode} value={b.productCode}>
-                                  {b.productName} ({b.availableQty} {b.unit} @ Branch)
-                                </option>
-                              ))
-                            : mainProducts
-                                .filter((p) => p.status === 'Active' || p.code === row.productCode)
-                                .map((p) => (
-                                  <option key={p.code} value={p.code}>
-                                    {p.name} ({p.code})
-                                  </option>
-                                ))}
-                      </select>
+                      <div className="min-w-[200px]">
+                        <SearchableSelect
+                          ariaLabel="Select Product"
+                          value={row.productCode}
+                          onChange={(code) => updateRow(row.rowId, { productCode: code })}
+                          options={
+                            mode === 'request' && branchStockForSelected.length > 0
+                              ? branchStockForSelected.map((b) => ({
+                                  value: b.productCode,
+                                  label: `${b.productName} (${b.productCode})`,
+                                  description: `Avail @ Branch: ${b.availableQty} ${b.unit}`,
+                                  keywords: `${b.productCode} ${b.productName}`,
+                                }))
+                              : buildProductSelectOptions(mainProducts, row.productCode, {
+                                  rateType: 'sale',
+                                })
+                          }
+                          placeholder="-- Select Product --"
+                          searchPlaceholder="Type product name or code..."
+                          emptyMessage="No matching product found."
+                          size="sm"
+                          minDropdownWidth={300}
+                        />
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <span

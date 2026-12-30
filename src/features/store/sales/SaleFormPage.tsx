@@ -12,6 +12,8 @@ import { formatIsoToDisplayDate, formatNumber, formatPKR, roundPKR, todayIsoDate
 import { customerPartySchema } from '@/lib/validators';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildCommoditySelectOptions, buildProductSelectOptions } from '@/lib/itemSelectOptions';
 
 interface DraftSaleRow {
   rowId: string;
@@ -1244,7 +1246,7 @@ export const SaleFormPage: React.FC = () => {
                 <th className="pl-5 pr-2.5 py-3 font-label text-label-md text-light-on-surface-variant whitespace-nowrap min-w-[130px]">
                   Item Type
                 </th>
-                <th className="px-2.5 py-3 font-label text-label-md text-light-on-surface-variant whitespace-nowrap min-w-[200px]">
+                <th className="px-2.5 py-3 font-label text-label-md text-light-on-surface-variant whitespace-nowrap min-w-[240px]">
                   Store Product / Aarat Crop
                 </th>
                 <th className="px-2.5 py-3 font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
@@ -1300,41 +1302,31 @@ export const SaleFormPage: React.FC = () => {
                   </td>
                   <td className="px-2.5 py-3">
                     {row.itemSource === 'aarat' ? (
-                      <select
-                        aria-label="Commodity"
+                      <SearchableSelect
+                        ariaLabel="Commodity"
                         value={row.productCode}
-                        onChange={(e) => updateRow(row.rowId, { productCode: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
-                      >
-                        <option value="" disabled>
-                          -- Select Aarat Crop --
-                        </option>
-                        {commodities
-                          .filter((c) => c.status === 'Active' || c.code === row.productCode)
-                          .map((c) => (
-                            <option key={c.code} value={c.code}>
-                              {c.name} — {c.variety} ({c.code})
-                            </option>
-                          ))}
-                      </select>
+                        onChange={(code) => updateRow(row.rowId, { productCode: code })}
+                        options={buildCommoditySelectOptions(commodities, row.productCode)}
+                        placeholder="-- Select Aarat Crop --"
+                        searchPlaceholder="Type crop name, variety, or code..."
+                        emptyMessage="No matching Aarat crop found."
+                        size="sm"
+                        minDropdownWidth={320}
+                      />
                     ) : (
-                      <select
-                        aria-label="Product"
+                      <SearchableSelect
+                        ariaLabel="Product"
                         value={row.productCode}
-                        onChange={(e) => updateRow(row.rowId, { productCode: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
-                      >
-                        <option value="" disabled>
-                          -- Select Store Product --
-                        </option>
-                        {products
-                          .filter((p) => p.status === 'Active' || p.code === row.productCode)
-                          .map((p) => (
-                            <option key={p.code} value={p.code}>
-                              {p.name} ({p.code})
-                            </option>
-                          ))}
-                      </select>
+                        onChange={(code) => updateRow(row.rowId, { productCode: code })}
+                        options={buildProductSelectOptions(products, row.productCode, {
+                          rateType: 'sale',
+                        })}
+                        placeholder="-- Select Store Product --"
+                        searchPlaceholder="Type product name, brand, or code..."
+                        emptyMessage="No matching Store product found."
+                        size="sm"
+                        minDropdownWidth={320}
+                      />
                     )}
                   </td>
                   <td className="px-2.5 py-3 whitespace-nowrap">

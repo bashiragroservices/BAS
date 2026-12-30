@@ -7,6 +7,8 @@ import { formatIsoToDisplayDate, formatNumber, formatPKR, roundPKR, todayIsoDate
 import { farmerPartySchema } from '@/lib/validators';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildCommoditySelectOptions } from '@/lib/itemSelectOptions';
 
 export const AaratPurchaseFormPage: React.FC = () => {
   const { id: editId } = useParams<{ id?: string }>();
@@ -428,20 +430,17 @@ export const AaratPurchaseFormPage: React.FC = () => {
             >
               Commodity <span className="text-error-30">*</span>
             </label>
-            <select
+            <SearchableSelect
               id="commodity-select"
+              ariaLabel="Commodity"
               value={commodityCode}
-              onChange={(e) => setCommodityCode(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-            >
-              {commodities
-                .filter((c) => c.status === 'Active' || c.code === commodityCode)
-                .map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.name} ({c.variety})
-                  </option>
-                ))}
-            </select>
+              onChange={setCommodityCode}
+              options={buildCommoditySelectOptions(commodities, commodityCode)}
+              placeholder="-- Select Commodity --"
+              searchPlaceholder="Type commodity name, variety, or code..."
+              emptyMessage="No matching commodity found."
+              size="md"
+            />
           </div>
 
           <div>

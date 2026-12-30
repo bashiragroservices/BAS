@@ -7,6 +7,8 @@ import { formatIsoToDisplayDate, formatNumber, formatPKR, roundPKR, todayIsoDate
 import { customerPartySchema } from '@/lib/validators';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildCommoditySelectOptions } from '@/lib/itemSelectOptions';
 
 interface SaleRow {
   id: string;
@@ -779,10 +781,10 @@ export const AaratSaleFormPage: React.FC = () => {
                 return (
                   <tr key={r.id}>
                     <td className="pl-5 pr-3 py-3">
-                      <select
+                      <SearchableSelect
+                        ariaLabel="Commodity"
                         value={r.commodityCode}
-                        onChange={(e) => {
-                          const nextCode = e.target.value;
+                        onChange={(nextCode) => {
                           const nextCmd = commodities.find((c) => c.code === nextCode);
                           const kgFactor = nextCmd?.kgPerMann || 40;
                           const baseRate = nextCmd?.refSaleRatePerMann || 0;
@@ -791,19 +793,13 @@ export const AaratSaleFormPage: React.FC = () => {
                             rate: r.unit === 'kg' ? roundPKR(baseRate / kgFactor) : baseRate,
                           });
                         }}
-                        className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
-                      >
-                        <option value="" disabled>
-                          -- Select Commodity --
-                        </option>
-                        {commodities
-                          .filter((c) => c.status === 'Active' || c.code === r.commodityCode)
-                          .map((c) => (
-                            <option key={c.code} value={c.code}>
-                              {c.name}
-                            </option>
-                          ))}
-                      </select>
+                        options={buildCommoditySelectOptions(commodities, r.commodityCode)}
+                        placeholder="-- Select Commodity --"
+                        searchPlaceholder="Type commodity name, variety, or code..."
+                        emptyMessage="No matching commodity found."
+                        size="sm"
+                        minDropdownWidth={300}
+                      />
                     </td>
                     <td className="px-3 py-3 font-label text-label-md text-light-on-secondary-container whitespace-nowrap tabular-nums">
                       {cmd ? `${formatNumber(cmd.availMann, 1)} Mann` : '—'}

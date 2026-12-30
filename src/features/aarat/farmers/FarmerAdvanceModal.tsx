@@ -6,6 +6,8 @@ import { useToast } from '@/contexts/ToastContext';
 import { formatNumber, formatPKR, roundPKR, todayIsoDate } from '@/lib/formatters';
 import { Farmer, FarmerAdvance, PaymentMethod } from '@/types/domain';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildProductSelectOptions } from '@/lib/itemSelectOptions';
 
 interface AdvanceItemDraft {
   rowId: string;
@@ -478,18 +480,19 @@ export const FarmerAdvanceModal: React.FC<FarmerAdvanceModalProps> = ({
                         {row.source === 'store' ? 'Store Product (Seed / Fert / Pest)' : 'Custom Item / Service'}
                       </label>
                       {row.source === 'store' ? (
-                        <select
+                        <SearchableSelect
+                          ariaLabel="Store Product"
                           value={row.productCode}
-                          onChange={(e) => updateRow(row.rowId, { productCode: e.target.value })}
-                          className="w-full px-2.5 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm"
-                        >
-                          <option value="">Select Store item...</option>
-                          {activeProducts.map((p) => (
-                            <option key={p.code} value={p.code}>
-                              [{p.category}] {p.name} ({p.packing}) — Avail: {p.availableQty} {p.unit}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(code) => updateRow(row.rowId, { productCode: code })}
+                          options={buildProductSelectOptions(activeProducts, row.productCode, {
+                            rateType: 'sale',
+                          })}
+                          placeholder="Select Store item..."
+                          searchPlaceholder="Type product name, category, or code..."
+                          emptyMessage="No matching Store product found."
+                          size="sm"
+                          minDropdownWidth={300}
+                        />
                       ) : (
                         <input
                           type="text"

@@ -9,6 +9,8 @@ import { formatIsoToDisplayDate, formatPKR, roundPKR, todayIsoDate } from '@/lib
 import { supplierPartySchema } from '@/lib/validators';
 import { useToast } from '@/contexts/ToastContext';
 import { Modal } from '@/components/ui/Modal';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
+import { buildProductSelectOptions } from '@/lib/itemSelectOptions';
 
 interface DraftPurchaseRow {
   rowId: string;
@@ -545,20 +547,19 @@ export const PurchaseFormPage: React.FC = () => {
               {enrichedRows.map((row) => (
                 <tr key={row.rowId}>
                   <td className="px-4 py-3">
-                    <select
-                      aria-label="Product"
+                    <SearchableSelect
+                      ariaLabel="Product"
                       value={row.productCode}
-                      onChange={(e) => updateRow(row.rowId, { productCode: e.target.value })}
-                      className="w-full px-3 py-2 rounded bg-light-surface-variant border border-light-outline text-light-on-surface font-body text-body-sm focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-                    >
-                      {products
-                        .filter((p) => p.status === 'Active' || p.code === row.productCode)
-                        .map((p) => (
-                          <option key={p.code} value={p.code}>
-                            {p.name} ({p.packing})
-                          </option>
-                        ))}
-                    </select>
+                      onChange={(code) => updateRow(row.rowId, { productCode: code })}
+                      options={buildProductSelectOptions(products, row.productCode, {
+                        rateType: 'purchase',
+                      })}
+                      placeholder="-- Select Product --"
+                      searchPlaceholder="Type product name, brand, or code..."
+                      emptyMessage="No matching product found."
+                      size="sm"
+                      minDropdownWidth={320}
+                    />
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <span
